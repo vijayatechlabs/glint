@@ -22,7 +22,7 @@ export async function getStaticPaths() {
 const { term, posts } = Astro.props;
 ---
 
-<Base title={`#${term.name} — articles`} description={term.description || `Articles tagged ${term.name}`}>
+<Base title={`#${term.name} — articles`} description={term.description || `Articles tagged ${term.name}`} noindex={true}>
   <h1>#{term.name}</h1>
   {term.description && <p>{term.description}</p>}
   <ul class="post-list">

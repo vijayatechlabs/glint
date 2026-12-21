@@ -14,7 +14,7 @@ aim for better **SEO** and **AI citation eligibility** (not ranking guarantees).
 
 | Layer | Who | Examples |
 |---|---|---|
-| **Static build (framework)** | Glint templates + `markdownTwinResponse` | `/raw/blog/<slug>.md` with AEO headers, `llms.txt`, HTML `<link rel=alternate>`, robots AI policy, JSON-LD, twins in sitemap |
+| **Static build (framework)** | Glint templates + `markdownTwinResponse` | `/raw/blog/<slug>.md` with AEO headers, `llms.txt`, HTML `<link rel=alternate>`, robots AI policy, JSON-LD, flat canonical `<urlset>` `sitemap.xml` |
 | **Edge / CDN (brand)** | Brand + **human approval** | `Accept: text/markdown` (or platform Markdown-for-Agents), bot UA routing, public `.md` rewrite |
 
 **Rule for agents:** implement **framework** pieces freely. For **edge** pieces,
@@ -71,7 +71,7 @@ Also automatic:
 - HTML `<link rel="alternate" type="text/markdown">` (markdown twin)
 - HTML `<link rel="describedby" href="...">` pointing to covering `llms.txt` (llms.txt v2)
 - `llms.txt` / `llms-full.txt` (size-guarded full feed — must include real bodies, not a clone of the index)
-- Twin URLs injected into **sitemap** at lower priority (`glintSitemapLastmod` / IndexNow inject)
+- Flat leaf `<urlset>` at `sitemap.xml` (canonical HTML posts + exact `<lastmod>`, zero nested `<sitemapindex>`, zero `.md` twins/tags/pagination; twins stay in HTML alternate links & `llms.txt`)
 - `robots.txt` from `site.aiCrawlers` (`all` | `retrieval-only` | `none`)
 - JSON-LD, RSS, IndexNow key file at build; HTTP notify **post-deploy**
 

@@ -56,7 +56,7 @@ function buildRobotsTxt(sitemapUrl: string, policy: string): string {
 }
 
 export async function GET(context: APIContext) {
-  const sitemap = new URL("/sitemap-index.xml", context.site).href;
+  const sitemap = new URL("/sitemap.xml", context.site).href;
   const policy = (site as { aiCrawlers?: string }).aiCrawlers ?? "all";
   const body = buildRobotsTxt(sitemap, policy);
   return new Response(body, {

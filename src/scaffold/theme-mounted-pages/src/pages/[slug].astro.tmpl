@@ -107,6 +107,7 @@ const toc = extractHeadings(post.body ?? "");
   describedBy={describedBy}
   image={post.data.cover?.src ?? `${base}og/${post.id}.svg`}
   noindex={post.data.draft}
+  disableAnalytics={post.data.draft}
   jsonLd={allJsonLd}
   articleMeta={articleMeta}
 >

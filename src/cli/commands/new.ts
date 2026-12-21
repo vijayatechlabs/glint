@@ -77,7 +77,6 @@ const packageJson = (slug: string) =>
         "@vijayatech/glint": "^0.1.0",
         astro: "^6.0.0",
         "@astrojs/rss": "^4.0.11",
-        "@astrojs/sitemap": "^3.3.0",
       },
       devDependencies: {
         pagefind: "^1.1.0",
@@ -87,27 +86,17 @@ const packageJson = (slug: string) =>
     2,
   ) + "\n";
 
-/** /blog → "sitemap-blog", /docs/api → "sitemap-docs-api" */
-function mountToSitemapName(mount: string): string {
-  const slug = mount.replace(/^\/+|\/+$/g, "").replace(/\//g, "-");
-  return slug ? `sitemap-${slug}` : "sitemap-index";
-}
-
 const astroConfig = (siteUrl: string, mount?: string) => {
   const hasBase = Boolean(mount && mount !== "/");
   const baseLine = hasBase ? `\n  base: ${JSON.stringify(mount)},` : "";
-  const imports = hasBase
-    ? `import sitemap from "@astrojs/sitemap";\nimport { glintSitemap, glintSitemapLastmod, glintIndexNow, glintOgImage, remarkResolveLinks, rehypeHeadingIds } from "@vijayatech/glint";`
-    : `import sitemap from "@astrojs/sitemap";\nimport { glintSitemapLastmod, glintIndexNow, glintOgImage, remarkResolveLinks, rehypeHeadingIds } from "@vijayatech/glint";`;
-  const integrations = hasBase
-    ? `[sitemap(), glintSitemap({ sitemapName: ${JSON.stringify(mountToSitemapName(mount!))} }), glintSitemapLastmod(), glintIndexNow(), glintOgImage()]`
-    : `[sitemap(), glintSitemapLastmod(), glintIndexNow(), glintOgImage()]`;
+  // Sitemap is emitted directly as a flat leaf <urlset> via src/pages/sitemap.xml.ts
+  // (avoids @astrojs/sitemap's nested <sitemapindex> when mounted under a parent site).
   return `import { defineConfig } from "astro/config";
-${imports}
+import { glintIndexNow, glintOgImage, remarkResolveLinks, rehypeHeadingIds } from "@vijayatech/glint";
 
 export default defineConfig({
   site: ${JSON.stringify(siteUrl)},${baseLine}
-  integrations: ${integrations},
+  integrations: [glintIndexNow(), glintOgImage()],
   markdown: {
     remarkPlugins: [remarkResolveLinks(import.meta.dirname)],
     rehypePlugins: [rehypeHeadingIds()],
@@ -237,6 +226,7 @@ Not WordPress, not a hosted CMS.
   instead of repeating an existing post.
 - **Review gate:** self-check against \`docs/blog-review-checklist.md\` before the PR.
 - **AEO is mostly compiled:** markdown twins + headers ship from \`glint build\` (see \`docs/AEO.md\`). Do not hand-write JSON-LD or twin headers into post bodies.
+- **Flat canonical XML sitemap:** \`src/pages/sitemap.xml.ts\` emits a leaf \`<urlset>\` containing canonical HTML URLs only (index + published posts with exact \`<lastmod>\`). Never introduce a nested \`<sitemapindex>\`, \`.md\` twins, pagination, \`/tag/*\`, or drafts into XML sitemaps.
 - **Edge / CDN changes need a human:** Accept negotiation, bot-UA routing, and Workers/middleware are **opt-in per project**. Agents MUST NOT deploy edge workers, change CDN routes, or paste platform edge code without **explicit human approval**. Present the plan from \`docs/AEO.md\` and wait.
 
 ## Frontmatter contract (\`content/<collection>/<slug>.md\`)

@@ -10,13 +10,10 @@ export interface GlintSitemapOptions {
 }
 
 /**
- * Astro integration that copies Astro's generated `sitemap-index.xml` to a
- * custom filename after the build. Use this when the blog is mounted at a
- * sub-path (e.g. /blog) and the parent site's proxy or robots.txt needs a
- * non-conflicting sitemap name like `sitemap-blog.xml`.
- *
- * Add it AFTER `@astrojs/sitemap` in the integrations array:
- *   integrations: [sitemap(), glintSitemap({ sitemapName: "sitemap-blog" })]
+ * @deprecated Copying `@astrojs/sitemap`'s `sitemap-index.xml` creates a nested
+ * `<sitemapindex>` when referenced by a parent site's root `/sitemap.xml`, which
+ * Google Search Console rejects ("Nested Sitemap indexes"). Prefer a flat leaf
+ * `<urlset>` endpoint at `src/pages/sitemap.xml.ts`.
  */
 export function glintSitemap(options: GlintSitemapOptions): {
   name: string;
@@ -147,15 +144,20 @@ export function buildTwinUrlsFromContent(projectDir: string): string[] {
   return twins;
 }
 
+export interface GlintSitemapLastmodOptions {
+  /**
+   * Opt-in: inject `/raw/...md` twin URLs into XML sitemaps at priority 0.5.
+   * Defaults to `false` per Google canonical-only XML sitemap policy & OpenStart v1.8.0
+   * (discover twins via HTML `<link rel="alternate" type="text/markdown">` & `/llms.txt`).
+   */
+  includeTwins?: boolean;
+}
+
 /**
- * Post-build integration that:
- * 1. Injects `<lastmod>` from content frontmatter
- * 2. Injects markdown twin URLs (`/raw/...md`) at priority 0.5 — zero-config AEO discovery
- *
- * Must be registered AFTER `@astrojs/sitemap` and `glintSitemap`.
- * Twin inject also runs via `glintIndexNow` when IndexNow is configured (idempotent).
+ * Post-build integration that injects `<lastmod>` from content frontmatter into
+ * leaf `<urlset>` XML sitemaps. Does NOT inject `.md` twins unless `includeTwins: true`.
  */
-export function glintSitemapLastmod(): {
+export function glintSitemapLastmod(options: GlintSitemapLastmodOptions = {}): {
   name: string;
   hooks: { "astro:build:done": (args: { dir: URL }) => Promise<void> };
 } {
@@ -215,14 +217,16 @@ export function glintSitemapLastmod(): {
           }
         }
 
-        // Always-on twin discovery (no IndexNow key required)
-        const twins = buildTwinUrlsFromContent(projectDir);
-        if (twins.length > 0) {
-          const n = injectTwinUrlsIntoSitemaps(distDir, twins, "0.5");
-          if (n > 0) {
-            console.log(
-              `[glint-sitemap-lastmod] Injected ${n} markdown twin URL(s) into sitemap (priority 0.5).`,
-            );
+        // Opt-in only: SEO XML sitemaps should list canonical HTML URLs by default.
+        if (options.includeTwins) {
+          const twins = buildTwinUrlsFromContent(projectDir);
+          if (twins.length > 0) {
+            const n = injectTwinUrlsIntoSitemaps(distDir, twins, "0.5");
+            if (n > 0) {
+              console.log(
+                `[glint-sitemap-lastmod] Injected ${n} markdown twin URL(s) into sitemap (priority 0.5).`,
+              );
+            }
           }
         }
       },

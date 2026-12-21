@@ -1,25 +1,27 @@
 import type { APIContext } from "astro";
 import { publicPosts } from "../posts";
 
-// AEO: hand-rolled sitemap (replaces @astrojs/sitemap — see astro.config.ts)
-// so raw Markdown twins can be listed alongside their HTML counterparts at a
-// distinct, lower priority. The default integration only sees rendered Astro
-// routes, not sibling twin endpoints like /raw/blog/<slug>.md.
+// Flat leaf XML sitemap (<urlset>) — canonical HTML URLs only (home + published posts
+// with exact <lastmod>). Excludes /raw/*.md twins (discovered via HTML alternate links &
+// /llms.txt), /blog/search/, /blog/tag/*, /blog/category/*, pagination, and drafts.
 
 interface UrlEntry {
   loc: string;
-  lastmod?: Date;
-  priority: number;
+  lastmod?: string;
 }
 
 function xmlEscape(s: string): string {
   return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function entryXml({ loc, lastmod, priority }: UrlEntry): string {
+function isoDate(d: Date): string {
+  return d.toISOString().split("T")[0]!;
+}
+
+function entryXml({ loc, lastmod }: UrlEntry): string {
   const lines = [`  <url>`, `    <loc>${xmlEscape(loc)}</loc>`];
-  if (lastmod) lines.push(`    <lastmod>${lastmod.toISOString()}</lastmod>`);
-  lines.push(`    <priority>${priority.toFixed(1)}</priority>`, `  </url>`);
+  if (lastmod) lines.push(`    <lastmod>${lastmod}</lastmod>`);
+  lines.push(`  </url>`);
   return lines.join("\n");
 }
 
@@ -27,35 +29,22 @@ export async function GET(context: APIContext) {
   const base = context.site!;
   const posts = await publicPosts();
 
+  const postEntries = posts.map((post) => {
+    const mod = post.data.updatedAt ?? post.data.publishedAt;
+    return {
+      loc: new URL(`/blog/${post.id}/`, base).href,
+      lastmod: isoDate(mod),
+      ts: mod.getTime(),
+    };
+  });
+
+  const latestTs = postEntries.reduce((max, e) => Math.max(max, e.ts), 0);
+  const indexLastmod = latestTs > 0 ? isoDate(new Date(latestTs)) : undefined;
+
   const entries: UrlEntry[] = [
-    { loc: new URL("/", base).href, priority: 1.0 },
-    { loc: new URL("/blog/", base).href, priority: 0.8 },
-    { loc: new URL("/blog/search/", base).href, priority: 0.3 },
+    { loc: new URL("/", base).href, lastmod: indexLastmod },
+    ...postEntries.map(({ loc, lastmod }) => ({ loc, lastmod })),
   ];
-
-  // Category/tag archives only render a page when at least one published post
-  // uses them (see getStaticPaths in blog/category/[category].astro and
-  // blog/tag/[tag].astro) — mirror that grouping so we never list a 404.
-  const catSlugs = new Set<string>();
-  const tagSlugs = new Set<string>();
-  for (const post of posts) {
-    if (post.data.category) catSlugs.add(post.data.category);
-    for (const t of post.data.tags ?? []) tagSlugs.add(t);
-  }
-  for (const slug of catSlugs) {
-    entries.push({ loc: new URL(`/blog/category/${slug}/`, base).href, priority: 0.5 });
-  }
-  for (const slug of tagSlugs) {
-    entries.push({ loc: new URL(`/blog/tag/${slug}/`, base).href, priority: 0.4 });
-  }
-
-  // Canonical HTML posts (0.8) + their raw Markdown twins (0.4) — the AEO
-  // pattern: twins are discoverable via sitemap, not only via llms.txt.
-  for (const post of posts) {
-    const lastmod = post.data.updatedAt ?? post.data.publishedAt;
-    entries.push({ loc: new URL(`/blog/${post.id}/`, base).href, lastmod, priority: 0.8 });
-    entries.push({ loc: new URL(`/raw/blog/${post.id}.md`, base).href, lastmod, priority: 0.4 });
-  }
 
   const body = [
     `<?xml version="1.0" encoding="UTF-8"?>`,

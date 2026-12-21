@@ -17,7 +17,7 @@ product site/landing. Shared goal: SEO + AI citation **eligibility** (not guaran
 | HTML alternate | `<link rel="alternate" type="text/markdown">` on post pages |
 | Covering index | `<link rel="describedby" href="/llms.txt">` (`/blog/llms.txt` when mounted) (llms.txt v2) |
 | AI index | `/llms.txt`, `/llms-full.txt` (full must include real post bodies) |
-| Sitemap | HTML + twin URLs (lower priority) via `glintSitemapLastmod` |
+| Sitemap | Flat leaf `<urlset>` at `sitemap.xml` (canonical HTML only, exact `<lastmod>`, zero nested `<sitemapindex>`, zero `.md` twins/tags/pagination) |
 | Crawler policy | `robots.txt` from `aiCrawlers`: `all` \| `retrieval-only` \| `none` |
 
 Twin headers: `markdownTwinResponse` from `@vijayatech/glint`.

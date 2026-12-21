@@ -1,0 +1,64 @@
+import type { APIContext } from "astro";
+import { publicPosts } from "../posts";
+
+function escapeXml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function isoDate(d: Date): string {
+  return d.toISOString().split("T")[0]!;
+}
+
+/**
+ * Flat leaf XML sitemap (<urlset>) served at ${BASE_URL}sitemap.xml (e.g. /blog/sitemap.xml).
+ * Designed to be referenced directly by the parent domain's root /sitemap.xml (<sitemapindex>)
+ * without creating a Google-forbidden nested <sitemapindex>.
+ * Canonical HTML URLs only (index + published posts with exact <lastmod>); excludes
+ * /tag/*, /category/*, /search/, pagination, drafts, and .md twins.
+ */
+export async function GET(context: APIContext) {
+  const site = context.site!;
+  const base = import.meta.env.BASE_URL.endsWith("/")
+    ? import.meta.env.BASE_URL
+    : `${import.meta.env.BASE_URL}/`;
+  const posts = await publicPosts();
+
+  const postEntries = posts.map((post) => {
+    const mod = post.data.updatedAt ?? post.data.publishedAt;
+    return {
+      loc: new URL(`${base}${post.id}/`, site).href,
+      lastmod: isoDate(mod),
+      ts: mod.getTime(),
+    };
+  });
+
+  const latestTs = postEntries.reduce((max, e) => Math.max(max, e.ts), 0);
+  const indexLastmod = latestTs > 0 ? isoDate(new Date(latestTs)) : undefined;
+
+  const entries: Array<{ loc: string; lastmod?: string }> = [
+    { loc: new URL(base, site).href, lastmod: indexLastmod },
+    ...postEntries.map(({ loc, lastmod }) => ({ loc, lastmod })),
+  ];
+
+  const body = entries
+    .map(
+      (e) =>
+        `  <url>\n    <loc>${escapeXml(e.loc)}</loc>${e.lastmod ? `\n    <lastmod>${e.lastmod}</lastmod>` : ""}\n  </url>`,
+    )
+    .join("\n");
+
+  const xml = `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
+
+  return new Response(xml, {
+    status: 200,
+    headers: {
+      "Content-Type": "application/xml; charset=utf-8",
+      "Cache-Control": "public, max-age=3600",
+    },
+  });
+}

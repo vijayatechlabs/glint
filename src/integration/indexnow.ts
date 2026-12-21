@@ -9,11 +9,19 @@ import {
   injectTwinUrlsIntoSitemaps,
 } from "../lib/indexnow.js";
 
+export interface GlintIndexNowOptions {
+  /**
+   * Opt-in: inject markdown twin URLs into XML sitemaps.
+   * Defaults to `false` (SEO XML sitemaps should contain canonical HTML URLs only).
+   */
+  includeTwinsInSitemap?: boolean;
+}
+
 /**
- * Astro integration: after build, write IndexNow key file into dist and inject
- * markdown twin URLs into the sitemap (priority 0.5). Does **not** HTTP-submit.
+ * Astro integration: after build, write IndexNow key file into dist.
+ * Does **not** HTTP-submit and does **not** inject `.md` twins into XML sitemaps by default.
  */
-export function glintIndexNow(): {
+export function glintIndexNow(options: GlintIndexNowOptions = {}): {
   name: string;
   hooks: { "astro:build:done": (args: { dir: URL }) => Promise<void> };
 } {
@@ -26,7 +34,6 @@ export function glintIndexNow(): {
 
         const cfg = readIndexNowConfig(projectDir);
         if (!cfg) {
-          // Still try twin injection if we can read baseUrl-only — skip if no config
           console.warn(
             "[glint-indexnow] IndexNow key not configured in data/site.config.ts — skipping key file.",
           );
@@ -44,8 +51,7 @@ export function glintIndexNow(): {
           }
         }
 
-        // Twin sitemap injection needs baseUrl/mount from config
-        if (cfg) {
+        if (cfg && options.includeTwinsInSitemap) {
           try {
             const pages = collectPageUrlsFromSitemaps(distDir);
             const htmlPosts = pages.filter(

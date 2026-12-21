@@ -14,6 +14,8 @@ interface Props {
   describedBy?: string;
   image?: string;
   noindex?: boolean;
+  /** Suppress analytics scripts (e.g. unpublished draft previews). */
+  disableAnalytics?: boolean;
   jsonLd?: Record<string, unknown> | unknown[];
   /** Open Graph article protocol meta (only on post pages). */
   articleMeta?: {
@@ -24,7 +26,7 @@ interface Props {
     section?: string;
   };
 }
-const { title, description, canonical, markdownAlternate, describedBy, image, noindex, jsonLd, articleMeta } = Astro.props;
+const { title, description, canonical, markdownAlternate, describedBy, image, noindex, disableAnalytics = false, jsonLd, articleMeta } = Astro.props;
 const canon = canonical ?? new URL(Astro.url.pathname, Astro.site).href;
 const rawImage = image || (site.seo as any)?.ogImage || "/media/og-default.png";
 const ogImageUrl = rawImage
@@ -70,7 +72,7 @@ const orgSchema = {
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canon} />
-    {noindex && <meta name="robots" content="noindex" />}
+    {noindex && <meta name="robots" content="noindex, follow" />}
 
     <meta property="og:site_name" content={site.brand} />
     <meta property="og:locale" content="en_US" />
@@ -138,12 +140,12 @@ const orgSchema = {
       <script is:inline async src="https://news.google.com/swg/js/v1/publisher.js"></script>
     )}
 
-    {/* Google Analytics 4 — PROD only, and never on noindex/draft pages so
+    {/* Google Analytics 4 — PROD only, and never on draft previews so
         preview deploys don't pollute production data. */}
-    {import.meta.env.PROD && !noindex && site.analytics?.ga4 && (
+    {import.meta.env.PROD && !disableAnalytics && site.analytics?.ga4 && (
       <script async src={`https://www.googletagmanager.com/gtag/js?id=${site.analytics.ga4}`}></script>
     )}
-    {import.meta.env.PROD && !noindex && site.analytics?.ga4 && (
+    {import.meta.env.PROD && !disableAnalytics && site.analytics?.ga4 && (
       <script define:vars={{ gaId: site.analytics.ga4 }}>
         window.dataLayer = window.dataLayer || [];
         // GA4 expects the Arguments object (not a rest array).
@@ -155,8 +157,8 @@ const orgSchema = {
       </script>
     )}
 
-    {/* Cloudflare Web Analytics — PROD only, skip noindex/draft previews. */}
-    {import.meta.env.PROD && !noindex && site.analytics?.cloudflare && (
+    {/* Cloudflare Web Analytics — PROD only, skip draft previews. */}
+    {import.meta.env.PROD && !disableAnalytics && site.analytics?.cloudflare && (
       <script
         defer
         src="https://static.cloudflareinsights.com/beacon.min.js"
