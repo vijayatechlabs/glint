@@ -16,6 +16,9 @@ interface Props {
   noindex?: boolean;
   /** Suppress analytics scripts (e.g. unpublished draft previews). */
   disableAnalytics?: boolean;
+  /** Mounted mode: hide built-in header/footer when an outer host layout provides them. */
+  hideHeader?: boolean;
+  hideFooter?: boolean;
   jsonLd?: Record<string, unknown> | unknown[];
   /** Open Graph article protocol meta (only on post pages). */
   articleMeta?: {
@@ -26,7 +29,23 @@ interface Props {
     section?: string;
   };
 }
-const { title, description, canonical, markdownAlternate, describedBy, image, noindex, disableAnalytics = false, jsonLd, articleMeta } = Astro.props;
+const {
+  title,
+  description,
+  canonical,
+  markdownAlternate,
+  describedBy,
+  image,
+  noindex,
+  disableAnalytics = false,
+  hideHeader = false,
+  hideFooter = false,
+  jsonLd,
+  articleMeta,
+} = Astro.props;
+const chrome = (site as { chrome?: { header?: boolean; footer?: boolean } }).chrome;
+const showHeader = !hideHeader && chrome?.header !== false;
+const showFooter = !hideFooter && chrome?.footer !== false;
 const canon = canonical ?? new URL(Astro.url.pathname, Astro.site).href;
 const rawImage = image || (site.seo as any)?.ogImage || "/media/og-default.png";
 const ogImageUrl = rawImage
@@ -54,12 +73,14 @@ const sameAs = "social" in site && site.social && typeof site.social === "object
   : Array.isArray(site.social)
     ? (site.social as string[]).filter(Boolean)
     : [];
+const siteFavicon = (site as { favicon?: string }).favicon;
+const siteLogo = (site as { logo?: string }).logo;
 const orgSchema = {
   "@context": "https://schema.org",
   "@type": "Organization",
   name: site.brand,
   url: `https://${site.domain}`,
-  ...((site.logo || site.favicon) ? { logo: new URL(site.logo || site.favicon, Astro.site).href } : {}),
+  ...((siteLogo || siteFavicon) ? { logo: new URL((siteLogo || siteFavicon)!, Astro.site).href } : {}),
   ...(sameAs.length > 0 ? { sameAs } : {}),
 };
 ---
@@ -119,7 +140,7 @@ const orgSchema = {
 
     {/* Brand favicon (set `favicon` in site.config). siteBase keeps it correct
         when mounted at a sub-path so it matches the host site's icon. */}
-    {site.favicon && <link rel="icon" href={`${siteBase}${site.favicon}`} />}
+    {siteFavicon && <link rel="icon" href={`${siteBase}${siteFavicon}`} />}
 
     <!-- Brand tokens: absolute URLs so the blog loads them correctly when mounted
          at a sub-path (e.g. domain.com/blog). Regenerate with `glint theme pull`. -->
@@ -167,8 +188,16 @@ const orgSchema = {
     )}
   </head>
   <body>
-    <Header />
+    {showHeader && (
+      <slot name="header">
+        <Header />
+      </slot>
+    )}
     <main><slot /></main>
-    <Footer />
+    {showFooter && (
+      <slot name="footer">
+        <Footer />
+      </slot>
+    )}
   </body>
 </html>

@@ -213,19 +213,36 @@ export async function runDoctor(args: string[]): Promise<void> {
 
       let configExists = false;
       let configHasIntegration = false;
+      let configHasLegacySitemap = false;
+      let astroConfigName = "astro.config";
       for (const cfg of ["astro.config.mjs", "astro.config.ts", "astro.config.js"]) {
         const cfgPath = join(dir, cfg);
         if (existsSync(cfgPath)) {
           configExists = true;
-          if (readFileSync(cfgPath, "utf8").includes("glintIndexNow")) configHasIntegration = true;
+          astroConfigName = cfg;
+          const cfgSrc = readFileSync(cfgPath, "utf8");
+          if (cfgSrc.includes("glintIndexNow")) configHasIntegration = true;
+          if (cfgSrc.includes("@astrojs/sitemap") || cfgSrc.includes("glintSitemap(")) {
+            configHasLegacySitemap = true;
+          }
           break;
         }
       }
       if (configExists && !configHasIntegration) {
         add(
-          "astro.config",
+          astroConfigName,
           "WARN",
           "glintIndexNow integration is not registered. Run `glint migrate indexnow`.",
+        );
+      }
+      const hasLeafSitemap =
+        existsSync(join(dir, "src/pages/sitemap.xml.ts")) ||
+        existsSync(join(dir, "src/pages/sitemap.xml.js"));
+      if (configHasLegacySitemap && !hasLeafSitemap) {
+        add(
+          astroConfigName,
+          "WARN",
+          "Uses @astrojs/sitemap or deprecated glintSitemap() without a flat leaf src/pages/sitemap.xml.ts — mounted blogs will emit a nested <sitemapindex> rejected by Google Search Console. Port src/pages/sitemap.xml.ts (see docs/UPGRADE.md).",
         );
       }
 
@@ -326,7 +343,8 @@ export async function runDoctor(args: string[]): Promise<void> {
         const twinSrc = readFileSync(twinPath, "utf8");
         if (
           twinSrc.includes("markdownTwinResponse") ||
-          twinSrc.includes("markdownTwinHeaders")
+          twinSrc.includes("markdownTwinHeaders") ||
+          twinSrc.includes("defineMarkdownTwin")
         ) {
           break;
         }
@@ -423,6 +441,32 @@ export async function runDoctor(args: string[]): Promise<void> {
           "data/site.config.ts",
           "WARN",
           "social links are empty — Organization JSON-LD sameAs will be omitted. Add Twitter/LinkedIn/GitHub URLs to strengthen entity signals.",
+        );
+      }
+    }
+  }
+
+  // 6b. mounted blog --header-h check (#23): mounted blogs live under a host
+  // site's sticky/fixed navbar; defaulting --header-h to 0px hides top content.
+  const siteCfgPath = join(dir, "data/site.config.ts");
+  if (existsSync(siteCfgPath)) {
+    const siteCfgText = readFileSync(siteCfgPath, "utf8");
+    const mountVal = siteCfgText.match(/mount\s*:\s*["'`]([^"'`]*)["'`]/)?.[1] ?? "";
+    if (mountVal && mountVal !== "/") {
+      const stripCssComments = (css: string) => css.replace(/\/\*[\s\S]*?\*\//g, "");
+      const cssSources = ["public/custom.css", "public/theme.css"]
+        .map((rel) => join(dir, rel))
+        .filter((p) => existsSync(p))
+        .map((p) => stripCssComments(readFileSync(p, "utf8")))
+        .join("\n");
+      const headerHMatch = cssSources.match(/--header-h\s*:\s*([^;}\n]+)/);
+      const headerHVal = headerHMatch?.[1]?.trim() ?? "";
+      const isZeroOrMissing = !headerHVal || /^0(?:px|rem|em|%)?$/i.test(headerHVal);
+      if (isZeroOrMissing) {
+        add(
+          "public/custom.css",
+          "WARN",
+          `mount is "${mountVal}" but --header-h is not set (defaults to 0px — blog content may render behind the host site's fixed/sticky nav). Set e.g. \`:root { --header-h: 64px; }\` in public/custom.css.`,
         );
       }
     }

@@ -1,5 +1,5 @@
 /**
- * `glint new [--dir .] [--brand X] [--domain x.com] [--collections blog,case-studies] [--mount /blog] [--target cf-pages]`
+ * `glint new [--dir .] [--brand X] [--domain x.com] [--collections blog,case-studies] [--mount /blog | --mounted] [--theme dark|light] [--target cf-pages]`
  *
  * The UNFOLD step (see docs/INIT.md). Scaffolds a Glint brand site's structure
  * and agent files. Idempotent: only writes files that don't already exist, so it
@@ -8,6 +8,13 @@
 import { existsSync, mkdirSync, writeFileSync, readFileSync, readdirSync, chmodSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import {
+  detectDarkModeFromThemeCss,
+  renderCustomCss,
+  renderThemeCss,
+  resolveThemeTokens,
+  type ThemeMode,
+} from "../../lib/theme.js";
 
 function writeIfMissing(path: string, content: string, created: string[], skipped: string[]): void {
   if (existsSync(path)) {
@@ -107,29 +114,14 @@ export default defineConfig({
 
 // theme.css holds ONLY brand tokens (regenerate with `glint theme pull`).
 // Structural CSS lives in the theme's src/styles/base.css (engine-owned).
-const themeCss = (brand: string) =>
-  `/* ${brand} — brand design tokens. Mirror your app's palette + type so the blog
-   blends in. Regenerate from the app with: glint theme pull --tailwind <path>. */
-:root {
-  --bg: #ffffff;
-  --fg: #1a1a1a;
-  --muted: #6b7280;
-  --border: #e5e7eb;
-  --brand: #2563eb;
-  --brand-hover: #1d4ed8;
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  --maxw: 720px;
-  --radius: 8px;
-}
-`;
+const themeCss = (brand: string, mode: ThemeMode = "light") =>
+  renderThemeCss(
+    resolveThemeTokens({ mode }),
+    `${brand} — brand design tokens. Mirror your app's palette + type so the blog\n   blends in. Regenerate from the app with: glint theme pull --tailwind <path>.`,
+  );
 
-const customCss = (brand: string) =>
-  `/* ${brand} — brand-specific overrides. Glint won't touch this file. */
-
-/* Mounted under a host site with a fixed/sticky header? Set its height so blog
-   content clears the navbar (consumed by base.css \`main\` padding-top). */
-/* :root { --header-h: 80px; } */
-`;
+const customCss = (brand: string, opts: { isMounted: boolean; isDark: boolean }) =>
+  renderCustomCss(brand, opts);
 
 const siteConfig = (brand: string, domain: string, baseUrl: string, collections: string[], mount: string, target: string) =>
   `// Brand config. The engine reads this to theme + wire collections.
@@ -142,6 +134,13 @@ export const site = {
   collections: ${JSON.stringify(collections)},
   logo: "",                          // e.g. "/media/logo.svg"; "" shows the brand name
   favicon: "",                       // e.g. "/favicon.png" — match the host site's icon
+  search: false,                     // show search icon link in Header (off by default — opt in when needed)
+  // Mounted mode: set header/footer to false if a host layout wraps the blog,
+  // or replace src/components/Header.astro & Footer.astro with your host site's chrome.
+  chrome: {
+    header: true,
+    footer: true,
+  },
   nav: [
     { label: "Services", href: ${JSON.stringify(`https://${domain}/services`)} },
     { label: "Case Studies", href: ${JSON.stringify(`https://${domain}/case-studies`)} },
@@ -585,17 +584,40 @@ spend your attention there.
 
 export async function runNew(args: string[]): Promise<void> {
   const flags = new Map<string, string>();
+  let mountedFlag = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
-    if (a?.startsWith("--")) flags.set(a.slice(2), args[++i] ?? "");
+    if (a === "--mounted") {
+      mountedFlag = true;
+    } else if (a?.startsWith("--")) {
+      const eq = a.indexOf("=");
+      if (eq !== -1) flags.set(a.slice(2, eq), a.slice(eq + 1));
+      else flags.set(a.slice(2), args[++i] ?? "");
+    }
   }
   const dir = flags.get("dir") ?? process.cwd();
   const brand = flags.get("brand") ?? dir.split(/[\\/]/).filter(Boolean).pop() ?? "site";
   const domain = flags.get("domain") ?? `${brand}.com`;
   const collections = (flags.get("collections") ?? "blog").split(",").map((c) => c.trim()).filter(Boolean);
-  const mount = flags.get("mount") ?? "";
+  const mount = flags.get("mount") ?? (mountedFlag ? "/blog" : "");
   const target = flags.get("target") ?? "cf-pages";
+  const rawTheme = flags.get("theme")?.toLowerCase().trim();
+  if (rawTheme && rawTheme !== "dark" && rawTheme !== "light") {
+    console.error(`Invalid --theme "${rawTheme}". Use "dark" or "light".`);
+    process.exitCode = 1;
+    return;
+  }
+  const forcedTheme = rawTheme as ThemeMode | undefined;
   const baseUrl = mount ? `https://${domain}${mount}` : `https://${domain}`;
+  const isMounted = Boolean(mount && mount !== "/");
+
+  // Detect dark mode from --theme flag or an already-pulled public/theme.css
+  const existingThemeCssPath = join(dir, "public", "theme.css");
+  const existingIsDark = existsSync(existingThemeCssPath)
+    ? detectDarkModeFromThemeCss(readFileSync(existingThemeCssPath, "utf8"))
+    : false;
+  const isDark = forcedTheme ? forcedTheme === "dark" : existingIsDark;
+  const themeMode: ThemeMode = isDark ? "dark" : "light";
 
   const created: string[] = [];
   const skipped: string[] = [];
@@ -647,15 +669,15 @@ export async function runNew(args: string[]): Promise<void> {
   const slug = brand.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "site";
   w("package.json", packageJson(slug));
   w("astro.config.ts", astroConfig(`https://${domain}`, mount || undefined));
-  w("public/theme.css", themeCss(brand));
-  w("public/custom.css", customCss(brand));
+  w("public/theme.css", themeCss(brand, themeMode));
+  w("public/custom.css", customCss(brand, { isMounted, isDark }));
 
-  const isMounted = Boolean(mount && mount !== "/");
   if (isMounted) {
-    // Mounted sub-path (e.g. /blog): copy shared theme but skip the nested blog/
-    // routes, then copy the flat page routes that work correctly with Astro `base`.
-    copyTheme(scaffoldDir("theme"), dir, created, skipped, "src/pages/blog/");
+    // Mounted sub-path (e.g. /blog): copy mounted pages + mounted Header/Footer
+    // FIRST so they take precedence over standalone defaults, then copy the shared
+    // theme (skipping nested src/pages/blog/ routes).
     copyTheme(scaffoldDir("theme-mounted-pages"), dir, created, skipped);
+    copyTheme(scaffoldDir("theme"), dir, created, skipped, "src/pages/blog/");
   } else {
     copyTheme(scaffoldDir("theme"), dir, created, skipped);
   }
@@ -672,7 +694,7 @@ export async function runNew(args: string[]): Promise<void> {
     );
   }
 
-  console.log(`\nglint new — ${brand} (${domain}), collections [${collections.join(", ")}], mount "${mount || "/"}", target ${target}\n`);
+  console.log(`\nglint new — ${brand} (${domain}), collections [${collections.join(", ")}], mount "${mount || "/"}", theme ${themeMode}, target ${target}\n`);
   console.log(`  created (${created.length}):`);
   created.forEach((p) => console.log(`    + ${p.replace(dir + "/", "")}`));
   if (skipped.length) {

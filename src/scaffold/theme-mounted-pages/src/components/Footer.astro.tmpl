@@ -1,0 +1,21 @@
+---
+// MOUNTED MODE FOOTER (blog hosted at a sub-path such as /blog of your main site).
+//
+// Replace this file with your host site's footer component (or set
+// `chrome: { footer: false }` in data/site.config.ts / pass `<Fragment slot="footer">`
+// into Base.astro) so the blog matches your main site's footer cleanly.
+import { site } from "../../data/site.config";
+import PreferredSources from "./PreferredSources.astro";
+const links = (site as { footer?: { label: string; href: string }[] }).footer ?? [];
+const year = new Date().getFullYear();
+---
+
+<footer class="site-footer site-footer--mounted">
+  {links.length > 0 && (
+    <nav>
+      {links.map((l) => <a href={l.href}>{l.label}</a>)}
+    </nav>
+  )}
+  <PreferredSources />
+  <p>© {year} {site.brand}</p>
+</footer>

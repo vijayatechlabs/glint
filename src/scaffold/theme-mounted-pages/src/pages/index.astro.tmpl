@@ -4,7 +4,14 @@ import { site } from "../../data/site.config";
 import { pagePosts } from "../posts";
 const posts = await pagePosts();
 const description = site.seo.defaultDescription || `${site.brand} blog`;
-const base = import.meta.env.BASE_URL;
+const base = import.meta.env.BASE_URL.endsWith("/")
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+
+const readingTime = (body?: string) => {
+  const words = body?.trim().split(/\s+/).filter(Boolean).length ?? 0;
+  return Math.max(1, Math.round(words / 200));
+};
 
 // WebSite JSON-LD — helps search engines understand site structure + enables sitelinks search box.
 const webSiteSchema = {
@@ -20,17 +27,36 @@ const webSiteSchema = {
 };
 ---
 
-<Base title={site.brand} description={description} jsonLd={webSiteSchema}>
-  <h1>{site.brand}</h1>
-  <ul>
-    {
-      posts.map((p) => (
-        <li>
-          <a href={`${base}${p.id}/`}>{p.data.title}</a>
-          {p.data.draft && <em> — draft</em>}
-          <p>{p.data.summary}</p>
-        </li>
-      ))
-    }
-  </ul>
+<Base title={`Blog — ${site.brand}`} description={description} jsonLd={webSiteSchema}>
+  <header class="blog-header">
+    <h1>Blog</h1>
+    {description && <p class="blog-subtitle">{description}</p>}
+  </header>
+
+  {posts.length === 0 ? (
+    <p class="empty-state">No posts yet — check back soon.</p>
+  ) : (
+    <div class="post-list">
+      {posts.map((p) => (
+        <article class="post-card">
+          <div class="post-card-meta">
+            <time datetime={p.data.publishedAt.toISOString()}>
+              {p.data.publishedAt.toISOString().slice(0, 10)}
+            </time>
+            <span>· {readingTime(p.body)} min read</span>
+            {p.data.category && (
+              <a class="category-badge" href={`${base}category/${p.data.category}/`}>
+                {p.data.category}
+              </a>
+            )}
+            {p.data.draft && <span class="draft-badge">draft</span>}
+          </div>
+          <h2 class="post-card-title">
+            <a href={`${base}${p.id}/`}>{p.data.title}</a>
+          </h2>
+          <p class="post-card-summary">{p.data.summary}</p>
+        </article>
+      ))}
+    </div>
+  )}
 </Base>

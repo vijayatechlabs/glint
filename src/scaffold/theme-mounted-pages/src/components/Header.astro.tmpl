@@ -1,0 +1,37 @@
+---
+// MOUNTED MODE HEADER (blog hosted at a sub-path such as /blog of your main site).
+//
+// To make the blog look seamless with your host site, either:
+//   1. Replace this file with your host site's navigation component (recommended), OR
+//   2. Set `chrome: { header: false }` in data/site.config.ts (or pass
+//      `<Fragment slot="header">` into Base.astro) if an outer host layout renders it.
+//
+// Also adjust `--header-h` in public/custom.css to match your fixed/sticky host navbar height.
+// Search affordance is opt-in (`search: true` in data/site.config.ts; off by default).
+import { site } from "../../data/site.config";
+const nav = (site as { nav?: { label: string; href: string }[] }).nav ?? [];
+const logo = (site as { logo?: string }).logo;
+const showSearch = Boolean((site as { search?: boolean }).search);
+const base = import.meta.env.BASE_URL.endsWith("/")
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+const searchHref = `${base}search/`;
+const mainSite = `https://${site.domain}`;
+---
+
+<header class="site-header site-header--mounted">
+  <a class="brand" href={mainSite}>
+    {logo ? <img src={logo} alt={site.brand} height="28" /> : site.brand}
+  </a>
+  <nav>
+    {nav.map((l) => <a href={l.href}>{l.label}</a>)}
+    {showSearch && (
+      <a href={searchHref} aria-label="Search" class="search-link" title="Search">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="8" />
+          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+        </svg>
+      </a>
+    )}
+  </nav>
+</header>
