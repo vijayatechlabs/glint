@@ -26,17 +26,22 @@ Compare brand files to engine templates under `node_modules/@vijayatech/glint` (
 
 | Brand file | What to align |
 |---|---|
-| `src/pages/raw/blog/[slug].md.ts` | `import { markdownTwinResponse } from "@vijayatech/glint"` and return that Response |
+| `src/pages/sitemap.xml.ts` | Flat leaf `<urlset>` (canonical HTML posts + exact `<lastmod>`, zero nested `<sitemapindex>`, zero `.md` twins/tags/pagination) |
+| `src/pages/raw/blog/[slug].md.ts` | `markdownTwinResponse` or `defineMarkdownTwin` from `@vijayatech/glint` (includes `Cache-Control` + AEO headers) |
+| `src/pages/index.astro` + `src/styles/base.css` | Post-card index design (date, reading time, category badge, empty state) + `--glint-search-*` tokens |
+| `src/components/Header.astro` / `Footer.astro` | Config-driven `site.search` (off by default); mounted-mode chrome instructions |
+| `src/components/GlintSearch.astro` + `src/pages/api/posts.json.ts` | Native instant client-side search + `/api/posts.json` catalog (works in `astro dev` and prod) |
 | `src/pages/blog/[slug].astro` or `src/pages/[slug].astro` | `extractHeadings` for TOC; Person via `resolveAuthor`; `articleMeta` with resolved name; OG fallback `/og/{slug}.svg` |
-| `src/layouts/Base.astro` | Organization JSON-LD (`logo || favicon`); article meta props; optional `llms-full` alternate link; Preferred Sources `publisher.js` when enabled |
+| `src/layouts/Base.astro` | Organization JSON-LD (`logo || favicon`); `disableAnalytics` separate from `noindex`; `header`/`footer` slots + `site.chrome`; Preferred Sources `publisher.js` |
 | `src/components/Footer.astro` / `PreferredSources.astro` | Official Preferred Sources button + host deeplink |
 | `src/pages/rss.xml.js` | `markdownToHtmlBasic` for `content`; author from `resolveAuthor` |
 | `src/pages/llms-full.txt.ts` | Add if missing; keep size guard |
 | `src/pages/llms.txt.ts` | Link to `llms-full.txt` |
 | `src/pages/api/blog/[slug].json.ts` | Add if missing (per-post JSON API) |
-| `astro.config.*` | `glintSitemapLastmod()`, `glintOgImage()`, `remarkResolveLinks(…)`, `rehypeHeadingIds()` |
+| `astro.config.*` | Remove `@astrojs/sitemap` & deprecated `glintSitemap()`; keep `glintIndexNow()`, `glintOgImage()`, `remarkResolveLinks(…)`, `rehypeHeadingIds()` |
+| `public/custom.css` | Mounted blogs (`mount !== "/"`): set `:root { --header-h: 64px; }`; dark sites: seed dark typography & `--glint-search-*` tokens |
 | `src/posts.ts` | `resolveAuthor` + case-insensitive `team.json` ids |
-| `data/site.config.ts` | Explicit `aiCrawlers`, optional `social` / `logo`, `preferredSources` |
+| `data/site.config.ts` | Explicit `aiCrawlers`, `search: false`, optional `chrome`, `social` / `logo`, `preferredSources` |
 | `data/team.json` | Real authors (`id`, `name`, `url?`) for E-E-A-T |
 
 If the brand never customized a file, copying the latest `.tmpl` (strip `.tmpl`) is fine. If customized, **merge by hand** — do not blindly overwrite brand chrome/CSS.
@@ -77,7 +82,10 @@ pnpm glint doctor
 pnpm build
 
 # Twin headers (after deploy or preview host)
-curl -sI https://<brand>/raw/blog/<slug>.md | grep -iE 'content-type|x-markdown|x-robots|vary'
+curl -sI https://<brand>/raw/blog/<slug>.md | grep -iE 'content-type|cache-control|link|x-markdown|x-robots|vary'
+
+# Flat leaf XML sitemap (canonical HTML only — no <sitemapindex> or .md)
+curl -s https://<brand>/sitemap.xml | head -20
 
 # Full-content index
 curl -sI https://<brand>/llms-full.txt | head -5

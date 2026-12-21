@@ -20,11 +20,12 @@ product site/landing. Shared goal: SEO + AI citation **eligibility** (not guaran
 | Sitemap | Flat leaf `<urlset>` at `sitemap.xml` (canonical HTML only, exact `<lastmod>`, zero nested `<sitemapindex>`, zero `.md` twins/tags/pagination) |
 | Crawler policy | `robots.txt` from `aiCrawlers`: `all` \| `retrieval-only` \| `none` |
 
-Twin headers: `markdownTwinResponse` from `@vijayatech/glint`.
+Twin headers: `markdownTwinResponse` or `defineMarkdownTwin` from `@vijayatech/glint` (`Content-Type: text/markdown; charset=utf-8`, `Content-Disposition: inline`, `Cache-Control`, canonical `Link`, intentional `X-Robots-Tag`, `X-Markdown-Tokens`, `Vary`, `X-AEO-Version`, `X-Content-Type-Options`). Aligned with OpenStart `AEO-FRAMEWORK.md` §8.2 & §8.4.1–§8.4.3.
 
 ```bash
 curl -sI https://<this-domain>/raw/blog/<slug>.md | grep -iE \
-  'content-type|x-markdown|x-robots|vary'
+  'content-type|cache-control|link|x-markdown|x-robots|vary'
+curl -s https://<this-domain>/sitemap.xml | head -20   # flat leaf <urlset>, canonical HTML only
 ```
 
 `glint doctor` warns if twins/llms/Bing verification look weak.
@@ -86,13 +87,21 @@ need origin `/raw` twins + custom headers. Honor `Accept: text/markdown` and
 
 ---
 
-## Upgrade twin route
+## Upgrade or define a twin route
 
 ```ts
-import { markdownTwinResponse } from "@vijayatech/glint";
+import { markdownTwinResponse, defineMarkdownTwin } from "@vijayatech/glint";
 
 return markdownTwinResponse(post.body ?? "", {
   htmlUrl: "https://example.com/blog/my-post/",
+});
+
+// Or for a custom Astro endpoint:
+export const GET = defineMarkdownTwin({
+  resolve: ({ props }) => ({
+    body: props.post.body ?? "",
+    htmlUrl: `https://example.com/blog/${props.post.id}/`,
+  }),
 });
 ```
 

@@ -143,6 +143,21 @@ Migrating a WordPress blog instead? Swap step 2 for:
 glint import wordpress --wxr export.xml --out ./acme-blog
 ```
 
+### Mounted mode (blog at `/blog` of an existing site)
+
+When your blog lives at a sub-path of an existing marketing site or app (`--mount /blog` or `--mounted`):
+
+1. **Pull your host brand tokens (including dark mode):**
+   ```bash
+   glint theme pull --tailwind ../my-app/tailwind.config.ts --dir ./acme-blog --mount /blog
+   # Or force dark/light defaults directly:
+   glint theme pull --theme dark --dir ./acme-blog --mount /blog
+   ```
+   `glint theme pull` detects dark surfaces (`navy-950`, `neutral-950`, `background`, `surface`, etc.), computes luminance, populates `--bg`, `--fg`, `--surface`, `--muted`, `--border`, and `--font-sans` in `public/theme.css`, and seeds dark typography & search overrides in `public/custom.css`.
+2. **Header offset (`--header-h`):** Mounted scaffolds activate `:root { --header-h: 64px; }` in `public/custom.css` so content clears your fixed/sticky host navbar. Tune it to match your nav height (`glint doctor` warns if a mounted blog leaves `--header-h` unset or `0px`).
+3. **Match your host site's chrome:** Replace `src/components/Header.astro` and `src/components/Footer.astro` with your host site's nav and footer components — or pass `<Fragment slot="header">` / `<Fragment slot="footer">` into `Base.astro` (or set `chrome: { header: false, footer: false }` in `data/site.config.ts`).
+4. **Search affordance:** Header search is **off by default** (`search: false` in `data/site.config.ts`). Set `search: true` to show a clean search icon link; `/search/` renders `<GlintSearch />` backed by `/api/posts.json` so search works instantly in both `astro dev` and static production builds.
+
 ---
 
 ## 5. Pulling Glint updates into a project

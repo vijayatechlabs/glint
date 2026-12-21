@@ -1,14 +1,14 @@
 /**
  * @vijayatech/glint — public entry.
  *
- * Brands import the content contract from here to wire their Astro content
- * collections. The Astro integration (build pipeline, AEO emitters, link graph)
- * is added next and will also be exported from this module.
+ * Brands import the content contract, Astro integrations, and AEO/search/theme
+ * helpers from here.
  */
 export * from "./content/schema.js";
 export { glintSitemap, glintSitemapLastmod } from "./integration/sitemap.js";
-export type { GlintSitemapOptions } from "./integration/sitemap.js";
+export type { GlintSitemapOptions, GlintSitemapLastmodOptions } from "./integration/sitemap.js";
 export { glintIndexNow } from "./integration/indexnow.js";
+export type { GlintIndexNowOptions } from "./integration/indexnow.js";
 export { glintOgImage } from "./integration/og-image.js";
 export { remarkResolveLinks, loadLinksRegistry, findBrokenLinkRefs } from "./lib/remark-links.js";
 export { rehypeHeadingIds } from "./lib/rehype-heading-ids.js";
@@ -17,9 +17,30 @@ export type { TocHeading } from "./lib/content.js";
 export {
   markdownTwinHeaders,
   markdownTwinResponse,
+  defineMarkdownTwin,
+  DEFAULT_TWIN_CACHE_CONTROL,
   AEO_TWIN_HEADER_MARKERS,
 } from "./lib/aeo-twin.js";
-export type { MarkdownTwinHeaderOptions } from "./lib/aeo-twin.js";
+export type {
+  MarkdownTwinHeaderOptions,
+  MarkdownTwinResult,
+  DefineMarkdownTwinOptions,
+} from "./lib/aeo-twin.js";
+export { filterSearchPosts } from "./lib/search.js";
+export type { SearchPost } from "./lib/search.js";
+export {
+  parseHexColor,
+  relativeLuminance,
+  isDarkHex,
+  extractTailwindTokens,
+  extractCssTokens,
+  resolveThemeTokens,
+  renderThemeCss,
+  renderCustomCss,
+  detectDarkModeFromThemeCss,
+  DARK_CUSTOM_CSS_OVERRIDES,
+} from "./lib/theme.js";
+export type { ThemeMode, ExtractedTokens, ResolvedTokens } from "./lib/theme.js";
 export {
   preferredSourceHost,
   preferredSourcesEnabled,

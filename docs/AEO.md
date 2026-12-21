@@ -53,14 +53,15 @@ When a product site and its blog are separate repos:
 /raw/blog/<slug>.md
 ```
 
-Headers (via `markdownTwinResponse`):
+Headers (via `markdownTwinResponse` or `defineMarkdownTwin`, aligned with OpenStart `AEO-FRAMEWORK.md` §8.4.3):
 
 | Header | Value |
 |---|---|
 | `Content-Type` | `text/markdown; charset=utf-8` |
 | `Content-Disposition` | `inline` |
+| `Cache-Control` | `public, max-age=3600, s-maxage=86400, stale-while-revalidate=86400` (configurable) |
 | `Link` | `<{htmlUrl}>; rel="canonical"` |
-| `X-Robots-Tag` | `noindex, follow` |
+| `X-Robots-Tag` | `noindex, follow` (explicit; never inherits HTML middleware defaults) |
 | `X-Markdown-Tokens` | `ceil(utf8Bytes / 4)` |
 | `Vary` | `Accept, User-Agent` |
 | `X-AEO-Version` | `1.0` |
@@ -71,9 +72,9 @@ Also automatic:
 - HTML `<link rel="alternate" type="text/markdown">` (markdown twin)
 - HTML `<link rel="describedby" href="...">` pointing to covering `llms.txt` (llms.txt v2)
 - `llms.txt` / `llms-full.txt` (size-guarded full feed — must include real bodies, not a clone of the index)
-- Flat leaf `<urlset>` at `sitemap.xml` (canonical HTML posts + exact `<lastmod>`, zero nested `<sitemapindex>`, zero `.md` twins/tags/pagination; twins stay in HTML alternate links & `llms.txt`)
+- Flat leaf `<urlset>` at `sitemap.xml` (canonical HTML posts + exact `<lastmod>`, zero nested `<sitemapindex>`, zero `.md` twins/tags/pagination; twins stay in HTML alternate links & `llms.txt` per OpenStart v1.8.0 §8.2 — supersedes earlier `#25` XML-sitemap inclusion; opt-in `includeTwins: true` remains available on `glintSitemapLastmod` / `glintIndexNow`)
 - `robots.txt` from `site.aiCrawlers` (`all` | `retrieval-only` | `none`)
-- JSON-LD, RSS, IndexNow key file at build; HTTP notify **post-deploy**
+- JSON-LD, RSS, IndexNow key file at build; HTTP notify **post-deploy** (canonical HTML URLs only by default; pass `--include-twins` to opt in)
 
 ### llms.txt v2 (August 2026)
 
@@ -150,20 +151,34 @@ Agents **must not** deploy Workers/CDN routes without **explicit human approval*
 
 ---
 
-## 5. Upgrade twin route
+## 5. Upgrade or define a twin route
 
 ```ts
 import { markdownTwinResponse } from "@vijayatech/glint";
 return markdownTwinResponse(post.body ?? "", { htmlUrl });
 ```
 
-See **`docs/UPGRADE.md`**.
+Or use the reusable Astro endpoint factory (`defineMarkdownTwin`) for custom routes:
+
+```ts
+import type { APIContext } from "astro";
+import { defineMarkdownTwin } from "@vijayatech/glint";
+
+export const GET = defineMarkdownTwin<APIContext>({
+  resolve: ({ props }) => ({
+    body: props.post.body ?? "",
+    htmlUrl: `https://example.com/blog/${props.post.id}/`,
+  }),
+});
+```
+
+See **`docs/UPGRADE.md`** and OpenStart `.ai/framework/aeo/AEO-FRAMEWORK.md` §8.2 / §8.4.1–§8.4.3.
 
 ### Verify
 
 ```bash
-curl -sI https://<brand>/raw/blog/<slug>.md | grep -iE 'content-type|x-markdown|x-robots|vary'
-curl -s https://<brand>/sitemap-0.xml | grep raw/blog   # or sitemap.xml
+curl -sI https://<brand>/raw/blog/<slug>.md | grep -iE 'content-type|cache-control|link|x-markdown|x-robots|vary'
+curl -s https://<brand>/sitemap.xml | grep -E '<urlset>|<loc>'   # flat leaf <urlset>, canonical HTML only (no <sitemapindex> or .md)
 ```
 
 ---

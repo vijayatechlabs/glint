@@ -46,12 +46,15 @@ import · build · preview · feedback · theme`.
 
 - **Onboard any brand in one command** — `glint onboard --app <repo> --apply`
   detects brand/tokens/host and scaffolds a buildable, brand-matched blog.
-- **Static + AEO** — JSON-LD, sitemap, RSS, `robots.txt`, `llms.txt`, `/raw`
-  markdown twins (AEO headers), JSON API; category/tag **archives**, **related
-  posts**, and **Pagefind search**; drafts excluded from production. See
-  [`docs/AEO.md`](docs/AEO.md).
-- **Brand blend** — token-styled static header/footer; `glint theme pull` pulls an
-  app's Tailwind/CSS tokens into `theme.css`; `custom.css` escape hatch.
+- **Static + AEO** — JSON-LD, flat canonical leaf `sitemap.xml`, RSS, `robots.txt`,
+  `llms.txt`, `/raw` markdown twins (`markdownTwinResponse` / `defineMarkdownTwin`),
+  `/api/posts.json` & `/api/blog.json` API; category/tag **archives**, **related
+  posts**, and native instant `<GlintSearch />` (plus Pagefind token bridge);
+  drafts excluded from production. See [`docs/AEO.md`](docs/AEO.md).
+- **Brand blend & dark mode** — token-styled static header/footer (mounted-mode
+  chrome slots + opt-in header search); `glint theme pull` extracts an app's
+  Tailwind/CSS palette, font, and light/dark mode into `theme.css` + dark
+  `custom.css` starter overrides; `--theme dark|light` override.
 - **Mount-correct** — assets use absolute URLs from `site.baseUrl` so the blog
   loads correctly when proxied at `domain.com/blog`. Logo links to the main domain.
 - **`doctor` is the real gate** — broken internal links are errors; published posts

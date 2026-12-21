@@ -14,6 +14,11 @@ interface Props {
   describedBy?: string;
   image?: string;
   noindex?: boolean;
+  /** Suppress analytics scripts (e.g. unpublished draft previews). */
+  disableAnalytics?: boolean;
+  /** Mounted mode: hide built-in header/footer when an outer host layout provides them. */
+  hideHeader?: boolean;
+  hideFooter?: boolean;
   jsonLd?: Record<string, unknown> | unknown[];
   articleMeta?: {
     publishedTime: string;
@@ -23,7 +28,23 @@ interface Props {
     section?: string;
   };
 }
-const { title, description, canonical, markdownAlternate, describedBy, image, noindex, jsonLd, articleMeta } = Astro.props;
+const {
+  title,
+  description,
+  canonical,
+  markdownAlternate,
+  describedBy,
+  image,
+  noindex,
+  disableAnalytics = false,
+  hideHeader = false,
+  hideFooter = false,
+  jsonLd,
+  articleMeta,
+} = Astro.props;
+const chrome = (site as { chrome?: { header?: boolean; footer?: boolean } }).chrome;
+const showHeader = !hideHeader && chrome?.header !== false;
+const showFooter = !hideFooter && chrome?.footer !== false;
 const canon = canonical ?? new URL(Astro.url.pathname, Astro.site).href;
 const rawImage = image || (site.seo as any)?.ogImage || "/media/og-default.png";
 const ogImageUrl = rawImage
@@ -69,7 +90,7 @@ const orgSchema = {
     <title>{title}</title>
     <meta name="description" content={description} />
     <link rel="canonical" href={canon} />
-    {noindex && <meta name="robots" content="noindex" />}
+    {noindex && <meta name="robots" content="noindex, follow" />}
 
     <meta property="og:site_name" content={site.brand} />
     <meta property="og:locale" content="en_US" />
@@ -125,8 +146,16 @@ const orgSchema = {
     )}
   </head>
   <body>
-    <Header />
+    {showHeader && (
+      <slot name="header">
+        <Header />
+      </slot>
+    )}
     <main><slot /></main>
-    <Footer />
+    {showFooter && (
+      <slot name="footer">
+        <Footer />
+      </slot>
+    )}
   </body>
 </html>

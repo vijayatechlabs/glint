@@ -197,3 +197,52 @@ access… rolling out over time” as one reason a report may be missing.
 - Still no Glint config flag that pretends to flip GSC.
 - Control change still generally takes 1–2 days; exclusion still ≠ rest-of-Search
   ranking and ≠ Google-Extended.
+
+---
+
+## 2026-12-21
+
+**Decision 20 — Flat leaf `<urlset>` `sitemap.xml` & canonical HTML only in XML sitemaps / IndexNow**
+
+Replaces `@astrojs/sitemap` + `glintSitemap()` in `glint new` defaults with a
+native Astro leaf `<urlset>` endpoint (`src/pages/sitemap.xml.ts`) emitting
+canonical HTML URLs only (index + published posts with `updatedAt ?? publishedAt`
+`YYYY-MM-DD` `<lastmod>`), zero `<sitemapindex>`, zero `.md` twins, and zero
+`/tag/*` / `/category/*` / `/search/` / pagination / drafts.
+
+- **Why:** Google Search Console rejects nested `<sitemapindex>` files when a
+  parent site's root `/sitemap.xml` references a mounted blog's
+  `sitemap-index.xml` or `sitemap-blog.xml` (`#31`). Google ignores `<priority>`
+  and flags `.md` twins emitting `Link: <html-canonical>; rel="canonical"` inside
+  XML `<urlset>` sitemaps as canonical conflicts while polluting IndexNow queues.
+- **Reconciliation with `#25`:** Adds `Cache-Control` default to
+  `markdownTwinHeaders` / `markdownTwinResponse` and ships the reusable
+  `defineMarkdownTwin()` Astro endpoint helper (`#25`), while superseding `#25`'s
+  and Decision 14's earlier XML-sitemap twin listing (aligned with OpenStart
+  v1.8.0/v1.9.0 §8.2 & §8.4). Opt-in `includeTwins: true` / `includeTwinsInSitemap: true`
+  and `glint indexnow --include-twins` remain available for backwards compatibility.
+- **Tag archives & analytics:** Tag templates emit `noindex, follow`; `Base.astro`
+  separates `disableAnalytics` from `noindex` so live noindexed archives still
+  record analytics while unpublished draft previews suppress them.
+
+**Decision 21 — Mounted-mode ergonomics, dark-theme token pull, opt-in header search, and native JSON instant search**
+
+- **Dark theme detection (`#19`, `#24`):** `glint theme pull` inspects flat &
+  nested Tailwind palettes (`background`, `surface`, `navy-950`, `neutral-950`,
+  etc.) and CSS custom properties, computes WCAG relative luminance (`< 0.2` →
+  dark), populates `--bg`/`--fg`/`--surface`/`--muted`/`--border`/`--font-sans`,
+  accepts `--theme dark|light`, and seeds dark article/card/search overrides into
+  untouched `public/custom.css`.
+- **Mounted mode (`#21`, `#23`):** `glint new --mount /blog` (or `--mounted`)
+  scaffolds mounted `Header.astro`/`Footer.astro` guidance, adds `header`/`footer`
+  slots + `site.chrome` toggle to `Base.astro`, activates `:root { --header-h: 64px; }`
+  in `public/custom.css`, and adds a `glint doctor` warning when `--header-h` is
+  unset or `0px` on a mounted blog.
+- **Header search & post cards (`#20`, `#22`):** Header search is opt-in via
+  `site.search` (default `false`) rendered as an accessible icon link; `index.astro`
+  ships a token-driven post-card layout (date, reading time, category badge, empty
+  state).
+- **Native JSON API & instant search (`#18`):** Standardized `/api/blog.json` +
+  `/api/posts.json` catalog, `filterSearchPosts` utility, `<GlintSearch />`
+  component (prefetches on focus/mouseenter, works in `astro dev` & prod with zero
+  CORS issues), and `--glint-search-*` CSS variables bridged to Pagefind UI.

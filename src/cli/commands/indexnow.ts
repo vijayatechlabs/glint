@@ -72,7 +72,8 @@ export async function runIndexNow(args: string[]): Promise<void> {
         name === "full" ||
         name === "dry-run" ||
         name === "json-log" ||
-        name === "skip-gate"
+        name === "skip-gate" ||
+        name === "include-twins"
       ) {
         booleanFlags.add(name);
       } else {
@@ -87,6 +88,7 @@ export async function runIndexNow(args: string[]): Promise<void> {
   const fallbackRss = booleanFlags.has("fallback-rss");
   const bootstrap = booleanFlags.has("bootstrap") || booleanFlags.has("full");
   const skipGate = booleanFlags.has("skip-gate");
+  const includeTwins = booleanFlags.has("include-twins");
 
   const log = (msg: string, data?: unknown) => {
     if (jsonLog) console.log(JSON.stringify({ msg, data }));
@@ -161,7 +163,9 @@ export async function runIndexNow(args: string[]): Promise<void> {
     return;
   }
 
-  if (urlsToSubmit.length > 0) {
+  // Default to canonical HTML URLs only (matches canonical-only XML sitemaps
+  // per OpenStart v1.8.0 §8.5.4 & Glint #31). Pass --include-twins to opt in.
+  if (includeTwins && urlsToSubmit.length > 0) {
     const before = urlsToSubmit.length;
     const expanded = expandTwins(urlsToSubmit, cfg);
     for (const url of expanded) {
@@ -174,7 +178,7 @@ export async function runIndexNow(args: string[]): Promise<void> {
       }
     }
     urlsToSubmit = expanded;
-    log(`Expanded twins: ${before} → ${urlsToSubmit.length}`);
+    log(`Expanded twins (--include-twins): ${before} → ${urlsToSubmit.length}`);
   }
 
   const { valid, rejected } = filterUrlsForHost(cfg, urlsToSubmit);

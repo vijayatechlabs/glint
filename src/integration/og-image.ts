@@ -166,9 +166,10 @@ function extractSlug(relPath: string): string {
 
 async function tryPngConversion(svgPath: string, pngPath: string): Promise<void> {
   try {
-    // Optional dependency — only convert if available.
-    // @ts-expect-error — optional peer dep, not in engine's package.json
-    const resvgModule = await import("@resvg/resvg-js").catch(() => null);
+    // Optional dependency — use a variable specifier so Vite/Rollup does not try
+    // to statically resolve `@resvg/resvg-js` when bundling consumer Astro builds.
+    const pkg = "@resvg/resvg-js";
+    const resvgModule = await import(/* @vite-ignore */ pkg).catch(() => null);
     if (!resvgModule) return;
     const resvg = resvgModule as { render: (svg: string, opts: Record<string, unknown>) => { asPng: () => Buffer } };
     const svg = readFileSync(svgPath, "utf8");

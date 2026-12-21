@@ -9,6 +9,13 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Added
+- **Flat leaf `<urlset>` `sitemap.xml` scaffolds (`#31`):** `glint new` now emits native `src/pages/sitemap.xml.ts` for both standalone and mounted blogs with canonical HTML URLs only (index + published posts with `updatedAt ?? publishedAt` `<lastmod>`), avoiding Google Search Console nested `<sitemapindex>` rejections and crawl-budget bloat.
+- **Markdown twin helper & caching (`#25`):** Added `defineMarkdownTwin()` Astro endpoint factory and `DEFAULT_TWIN_CACHE_CONTROL` (`Cache-Control` + configurable `robotsTag`) to `@vijayatech/glint` (`src/lib/aeo-twin.ts`). Cross-linked `docs/AEO.md` & `docs/UPGRADE.md` with OpenStart v1.8.0/v1.9.0.
+- **Native JSON Content API & instant search (`#18`):** Enriched `/api/blog.json` and added `/api/posts.json` alias, exported `filterSearchPosts` (`src/lib/search.ts`), scaffolded `<GlintSearch />` (prefetches on focus/mouseenter, works in `astro dev` and production without CORS issues), updated `search.astro` templates, and exposed standardized `--glint-search-*` CSS tokens bridged to `--pagefind-ui-*` in `base.css`.
+- **Dark-theme detection & `--theme dark|light` (`#19`, `#24`):** Added `src/lib/theme.ts` (WCAG relative luminance detection across flat & nested Tailwind palettes like `navy-950`, `neutral-950`, `surface`, plus `fontFamily.sans`/`body` and CSS custom properties), `--theme dark|light` support in `glint theme pull`, `glint new`, and `glint onboard`, and automatic dark-theme starter overrides in `public/custom.css`.
+- **Mounted mode & `--header-h` default (`#21`, `#23`):** Added `--mounted` flag to `glint new`, mounted `Header.astro`/`Footer.astro` scaffolds with swap instructions, `header`/`footer` slots + `site.chrome` config toggle in `Base.astro`, active `:root { --header-h: 64px; }` on mounted scaffolds, and mounted-mode documentation in `docs/GETTING-STARTED.md`.
+- **Post-card blog index scaffold (`#22`):** Upgraded standalone & mounted `index.astro` scaffolds (and playground) from bare `<ul>` to token-driven `.post-card` layout with `<h1>Blog</h1>`, date, reading time, category badge, empty state, and matching `base.css` styles.
+- **doctor (`#23`, `#31`):** WARN when a mounted blog leaves `--header-h` unset or `0px` in `public/custom.css`, and WARN when `astro.config.*` still uses `@astrojs/sitemap` or deprecated `glintSitemap()` without a flat leaf `src/pages/sitemap.xml.ts`.
 - **Open Graph & Twitter link preview standards:** `Base.astro.tmpl` and playground `Base.astro` now automatically resolve `og:image` and `twitter:image` to absolute canonical URLs, support fallback to `site.seo.ogImage || "/media/og-default.png"`, emit complete dimensions (`1200x630`), types, `twitter:card`, and handle `twitter:site`/`creator` from `site.social.twitter`.
 - **doctor:** WARN when `site.seo.ogImage` is missing from `public/` directory, preventing broken social link previews on Twitter/X, LinkedIn, and messaging apps.
 - **docs/AEO.md + scaffold:** GSC Search generative AI control is the include /
@@ -43,6 +50,8 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   tests for headings, links casing, lastmod.
 
 ### Changed
+- **Header search affordance (`#20`):** Removed the hardcoded `"Search"` text link from `Header.astro`; search is now config-driven via `site.search` (defaults to `false`) and renders as an accessible mount-aware icon link when enabled.
+- **Canonical-only XML sitemaps & IndexNow defaults (`#31`, `#25`):** Removed `@astrojs/sitemap` and `glintSitemap()` from `glint new` defaults (deprecated `glintSitemap()`), gated `.md` twin XML sitemap injection off by default (`includeTwins: false` / `includeTwinsInSitemap: false`), and defaulted `glint indexnow` to canonical HTML URLs only (opt-in `--include-twins`). Separated `disableAnalytics` from `noindex` in `Base.astro` and added `noindex, follow` on tag archives.
 - **docs/AEO.md + scaffold + DECISIONS:** GSC Search generative AI control is
   worldwide as of 31 Aug 2026 (help 16908024). Insights note the same date
   (help 16984139); a missing report still ≠ lost AIO. Not a Glint config flag.
@@ -58,6 +67,10 @@ Versioning: [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   agencies — git/IDE-native content next to website, app, or project context.
 - **Google Indexing setup/CLI:** hard-gated for blogs (`--force` only);
   setup guide warns BlogPosting is out of API scope.
+
+### Fixed
+- **og-image (`glintOgImage`):** Avoid static Vite/Rollup resolution of optional `@resvg/resvg-js` peer dep so consumer Astro builds never fail when `@resvg/resvg-js` is not installed.
+- **scaffold (`src/posts.ts.tmpl`):** Commented out stray `team.json format:` note lines that caused a TypeScript syntax error in freshly scaffolded sites.
 
 ## [0.2.0] — 2026-07-17
 
