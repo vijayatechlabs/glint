@@ -1,0 +1,159 @@
+---
+// Native instant client-side search component powered by Glint's static JSON
+// Content API (/api/posts.json). Prefetches on focus/mouseenter, works in
+// `astro dev` and production builds with zero CORS issues, and honors `--glint-search-*`
+// CSS variables from base.css / theme.css.
+interface Props {
+  /** Override JSON catalog endpoint (defaults to mount-safe `${BASE_URL}api/posts.json`). */
+  apiUrl?: string;
+  placeholder?: string;
+  maxResults?: number;
+}
+
+const base = import.meta.env.BASE_URL.endsWith("/")
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+const {
+  apiUrl = `${base}api/posts.json`,
+  placeholder = "Search posts by title, topic, or tag…",
+  maxResults = 20,
+} = Astro.props;
+---
+
+<search class="glint-search" data-glint-search data-api-url={apiUrl} data-max-results={String(maxResults)}>
+  <label class="sr-only" for="glint-search-input">Search posts</label>
+  <input
+    id="glint-search-input"
+    class="glint-search__input"
+    type="search"
+    autocomplete="off"
+    spellcheck="false"
+    placeholder={placeholder}
+  />
+  <p class="glint-search__status" role="status" aria-live="polite"></p>
+  <ul class="glint-search__results"></ul>
+</search>
+
+<script is:inline>
+  (() => {
+    const roots = document.querySelectorAll("[data-glint-search]");
+    for (const root of roots) {
+      const apiUrl = root.getAttribute("data-api-url") || "/api/posts.json";
+      const maxResults = Number(root.getAttribute("data-max-results") || "20");
+      const input = root.querySelector(".glint-search__input");
+      const status = root.querySelector(".glint-search__status");
+      const list = root.querySelector(".glint-search__results");
+      if (!input || !status || !list) continue;
+
+      let cache = null;
+      let inflight = null;
+
+      const loadCatalog = () => {
+        if (cache) return Promise.resolve(cache);
+        if (!inflight) {
+          inflight = fetch(apiUrl)
+            .then((r) => (r.ok ? r.json() : []))
+            .then((data) => {
+              cache = Array.isArray(data) ? data : [];
+              return cache;
+            })
+            .catch(() => {
+              inflight = null;
+              return [];
+            });
+        }
+        return inflight;
+      };
+
+      const filterPosts = (posts, rawQuery) => {
+        const q = rawQuery.trim().toLowerCase();
+        if (!q) return [];
+        const terms = q.split(/\s+/).filter(Boolean);
+        const scored = [];
+        for (const post of posts) {
+          const title = (post.title || "").toLowerCase();
+          const summary = (post.summary || "").toLowerCase();
+          const slug = (post.slug || "").toLowerCase();
+          const cats = [post.category, ...(Array.isArray(post.categories) ? post.categories : [])]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          const tags = (Array.isArray(post.tags) ? post.tags : []).join(" ").toLowerCase();
+          const hay = `${title} ${summary} ${cats} ${tags} ${slug}`;
+          if (!terms.every((t) => hay.includes(t))) continue;
+
+          let score = title.includes(q) ? 10 : 0;
+          for (const t of terms) {
+            if (title.includes(t)) score += 4;
+            if (cats.includes(t) || tags.includes(t)) score += 3;
+            if (slug.includes(t)) score += 2;
+            if (summary.includes(t)) score += 1;
+          }
+          scored.push({ post, score, ts: Date.parse(post.publishedAt) || 0 });
+        }
+        scored.sort((a, b) => b.score - a.score || b.ts - a.ts);
+        return scored.slice(0, maxResults).map((s) => s.post);
+      };
+
+      const render = (posts, query) => {
+        list.textContent = "";
+        const q = query.trim();
+        if (!q) {
+          status.textContent = "";
+          return;
+        }
+        const hits = filterPosts(posts, q);
+        status.textContent = hits.length === 0
+          ? `No posts matching "${q}".`
+          : `${hits.length} result${hits.length === 1 ? "" : "s"} for "${q}"`;
+
+        for (const p of hits) {
+          const li = document.createElement("li");
+          li.className = "post-card";
+
+          const meta = document.createElement("div");
+          meta.className = "post-card-meta";
+          const dateText = typeof p.publishedAt === "string" ? p.publishedAt.slice(0, 10) : "";
+          const parts = [dateText, p.readingTime ? `${p.readingTime} min read` : "", p.category || ""]
+            .filter(Boolean)
+            .join(" · ");
+          meta.textContent = parts;
+
+          const h2 = document.createElement("h2");
+          h2.className = "post-card-title";
+          const a = document.createElement("a");
+          a.href = typeof p.url === "string" && /^(https?:\/\/|\/)/.test(p.url) ? p.url : "#";
+          a.textContent = p.title || p.slug || "";
+          h2.appendChild(a);
+
+          const summary = document.createElement("p");
+          summary.className = "post-card-summary";
+          summary.textContent = p.summary || "";
+
+          li.append(meta, h2, summary);
+          list.appendChild(li);
+        }
+      };
+
+      const handleSearch = async () => {
+        const q = input.value;
+        const url = new URL(window.location.href);
+        if (q.trim()) url.searchParams.set("q", q.trim());
+        else url.searchParams.delete("q");
+        window.history.replaceState(null, "", url.toString());
+        const posts = await loadCatalog();
+        render(posts, q);
+      };
+
+      input.addEventListener("focus", () => { void loadCatalog(); }, { once: true });
+      input.addEventListener("mouseenter", () => { void loadCatalog(); }, { once: true });
+      input.addEventListener("input", () => { void handleSearch(); });
+
+      const initialQ = new URLSearchParams(window.location.search).get("q");
+      if (initialQ) {
+        input.value = initialQ;
+        void loadCatalog().then((posts) => render(posts, initialQ));
+      }
+    }
+  })();
+</script>
