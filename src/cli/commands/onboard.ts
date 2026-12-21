@@ -71,6 +71,7 @@ export async function runOnboard(args: string[]): Promise<void> {
   const collections = flags.get("collections") ?? "blog";
   const mount = flags.get("mount") ?? "/blog";
   const target = flags.get("target") ?? d.host;
+  const theme = flags.get("theme");
   const dir = flags.get("dir");
 
   console.log(`\nGlint onboard — detected from ${app}\n`);
@@ -79,12 +80,13 @@ export async function runOnboard(args: string[]): Promise<void> {
   console.log(`  framework:  ${d.framework}`);
   console.log(`  host:       ${target}`);
   console.log(`  tokens:     ${d.tokens ? `${d.tokensKind} (${d.tokens})` : "none found — defaults"}`);
-  console.log(`  mount:      ${mount}    collections: ${collections}`);
+  console.log(`  mount:      ${mount}    collections: ${collections}${theme ? `    theme: ${theme}` : ""}`);
 
+  const themeArg = theme ? ` --theme ${theme}` : "";
   console.log(`\nPlanned commands:`);
-  if (d.tokens) console.log(`  glint theme pull --tailwind ${d.tokens} --dir ${dir ?? "<blog-dir>"}`);
+  if (d.tokens) console.log(`  glint theme pull --tailwind ${d.tokens} --dir ${dir ?? "<blog-dir>"} --mount ${mount}${themeArg}`);
   console.log(
-    `  glint new --dir ${dir ?? "<blog-dir>"} --brand ${JSON.stringify(brand)} --domain ${domain} --collections ${collections} --mount ${mount} --target ${target}`,
+    `  glint new --dir ${dir ?? "<blog-dir>"} --brand ${JSON.stringify(brand)} --domain ${domain} --collections ${collections} --mount ${mount} --target ${target}${themeArg}`,
   );
 
   if (!flags.get("apply")) {
@@ -98,7 +100,34 @@ export async function runOnboard(args: string[]): Promise<void> {
   }
 
   console.log(`\nApplying →`);
-  if (d.tokens) await runTheme(["pull", "--tailwind", d.tokens, "--dir", dir]);
-  await runNew(["--dir", dir, "--brand", brand, "--domain", domain, "--collections", collections, "--mount", mount, "--target", target]);
+  if (d.tokens) {
+    await runTheme([
+      "pull",
+      "--tailwind",
+      d.tokens,
+      "--dir",
+      dir,
+      "--brand",
+      brand,
+      "--mount",
+      mount,
+      ...(theme ? ["--theme", theme] : []),
+    ]);
+  }
+  await runNew([
+    "--dir",
+    dir,
+    "--brand",
+    brand,
+    "--domain",
+    domain,
+    "--collections",
+    collections,
+    "--mount",
+    mount,
+    "--target",
+    target,
+    ...(theme ? ["--theme", theme] : []),
+  ]);
   console.log(`✓ onboarded ${dir}. Next: edit docs/brand-voice.md, then \`glint doctor --dir ${dir}\` + \`glint build --dir ${dir}\`.\n`);
 }

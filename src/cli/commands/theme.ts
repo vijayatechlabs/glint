@@ -1,144 +1,140 @@
 /**
- * `glint theme pull --tailwind <path> [--dir .]`   (repo mode)
- * `glint theme pull --css <path> [--dir .]`         (CSS vars mode)
+ * `glint theme pull --tailwind <path> [--theme dark|light] [--dir .]`
+ * `glint theme pull --css <path> [--theme dark|light] [--dir .]`
+ * `glint theme pull --theme dark|light [--dir .]`
  *
- * Detector for the blend: best-effort extraction of brand tokens (font + colors)
- * from an app's Tailwind config or a CSS file, written to public/theme.css. This
- * is a DRAFT to confirm — onboarding's "detect → confirm" philosophy. Structural
- * CSS is untouched (it lives in the theme's base.css).
+ * Detector for the blend: best-effort extraction of brand tokens (font + colors +
+ * light/dark mode) from an app's Tailwind config or a CSS file, written to
+ * public/theme.css. When dark mode is detected (or requested via --theme dark),
+ * also seeds dark-theme starter overrides in public/custom.css if untouched.
  */
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import {
+  extractTailwindTokens,
+  extractCssTokens,
+  resolveThemeTokens,
+  renderThemeCss,
+  DARK_CUSTOM_CSS_OVERRIDES,
+  renderCustomCss,
+  type ThemeMode,
+} from "../../lib/theme.js";
 
-interface Tokens {
-  bg?: string;
-  fg?: string;
-  muted?: string;
-  border?: string;
-  brand?: string;
-  brandHover?: string;
-  fontSans?: string;
-  found: string[];
+function parseThemeMode(raw?: string): ThemeMode | undefined {
+  if (!raw) return undefined;
+  const v = raw.toLowerCase().trim();
+  if (v === "dark" || v === "light") return v;
+  return undefined;
 }
 
-const isDark = (hex: string): boolean => {
-  const h = hex.replace("#", "");
-  if (h.length < 6) return false;
-  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
-  return 0.299 * r! + 0.587 * g! + 0.114 * b! < 70; // perceived luminance
-};
-
-/** Pull tokens out of a Tailwind config's text (no eval — heuristic + safe). */
-function fromTailwind(src: string): Tokens {
-  const t: Tokens = { found: [] };
-
-  const font = src.match(/\bsans\s*:\s*\[\s*([^\],]+)/);
-  if (font) {
-    t.fontSans = font[1]!.trim().replace(/^['"]|['"]$/g, "");
-    t.found.push("font-sans");
+/** Seed dark overrides into custom.css only if missing or still default/minimal (never clobber custom rules). */
+function seedDarkCustomCssIfUntouched(
+  dir: string,
+  opts: { brand?: string; isMounted?: boolean } = {},
+): "created" | "updated" | "skipped" {
+  const customPath = join(dir, "public", "custom.css");
+  let brand = opts.brand;
+  let isMounted = opts.isMounted;
+  const cfgPath = join(dir, "data", "site.config.ts");
+  if ((brand === undefined || isMounted === undefined) && existsSync(cfgPath)) {
+    const cfg = readFileSync(cfgPath, "utf8");
+    if (!brand) brand = cfg.match(/brand\s*:\s*["'`]([^"'`]+)["'`]/)?.[1];
+    if (isMounted === undefined) {
+      const m = cfg.match(/mount\s*:\s*["'`]([^"'`]*)["'`]/)?.[1] ?? "";
+      isMounted = Boolean(m && m !== "/");
+    }
   }
-
-  // collect "key": "#hex" pairs
-  const colors = new Map<string, string>();
-  for (const m of src.matchAll(/['"]?([a-zA-Z0-9_-]+)['"]?\s*:\s*['"](#[0-9a-fA-F]{3,8})['"]/g)) {
-    colors.set(m[1]!.toLowerCase(), m[2]!);
+  if (!existsSync(customPath)) {
+    mkdirSync(dirname(customPath), { recursive: true });
+    writeFileSync(customPath, renderCustomCss(brand ?? "Site", { isMounted: Boolean(isMounted), isDark: true }));
+    return "created";
   }
-
-  // brand: prefer semantic keys, then a "500" shade, then first vivid color
-  const brandKey = ["primary", "brand", "accent", "info", "500"].find((k) =>
-    [...colors.keys()].some((c) => c === k || c.endsWith(`-${k}`) || c.includes(k)),
-  );
-  if (brandKey) {
-    const key = [...colors.keys()].find((c) => c === brandKey || c.endsWith(`-${brandKey}`) || c.includes(brandKey))!;
-    t.brand = colors.get(key);
-    t.found.push(`brand(${key})`);
+  const existing = readFileSync(customPath, "utf8");
+  if (existing.includes("Dark-theme article typography") || existing.includes("--glint-search-primary")) {
+    return "skipped";
   }
-  if (!t.brand && colors.size) {
-    t.brand = [...colors.values()].find((v) => !isDark(v) && !/^#(f{3,6}|0{3,6})$/i.test(v)) ?? [...colors.values()][0];
-    if (t.brand) t.found.push("brand(first)");
+  // Check if file only contains comments / whitespace / optional --header-h rule
+  const stripped = existing
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/:root\s*\{\s*--header-h\s*:\s*[^}]+\}/g, "")
+    .trim();
+  if (stripped.length === 0) {
+    writeFileSync(customPath, `${existing.trimEnd()}\n\n${DARK_CUSTOM_CSS_OVERRIDES}`);
+    return "updated";
   }
-
-  // dark background hint
-  const bgKey = [...colors.keys()].find((k) => /near-black|background|^bg$|^dark$|^base$/.test(k));
-  const bg = bgKey ? colors.get(bgKey) : undefined;
-  if (bg && isDark(bg)) {
-    t.bg = bg;
-    t.fg = "#e2e8f0";
-    t.muted = "#94a3b8";
-    t.border = "#1e293b";
-    t.found.push(`dark-theme(${bgKey})`);
-  }
-  return t;
-}
-
-function fromCss(src: string): Tokens {
-  const t: Tokens = { found: [] };
-  const grab = (re: RegExp) => src.match(re)?.[1]?.trim();
-  t.brand = grab(/--(?:brand|primary|accent)[^:]*:\s*([^;]+);/i);
-  t.bg = grab(/--(?:bg|background)[^:]*:\s*([^;]+);/i);
-  t.fg = grab(/--(?:fg|foreground|text)[^:]*:\s*([^;]+);/i);
-  t.fontSans = grab(/font-family:\s*([^;]+);/i);
-  for (const k of ["brand", "bg", "fg", "fontSans"] as const) if (t[k]) t.found.push(k);
-  return t;
+  return "skipped";
 }
 
 export async function runTheme(args: string[]): Promise<void> {
   const [sub, ...rest] = args;
   if (sub !== "pull") {
-    console.error("Usage: glint theme pull --tailwind <path> | --css <path> [--dir .]");
+    console.error("Usage: glint theme pull [--tailwind <path> | --css <path>] [--theme dark|light] [--dir .]");
     process.exitCode = 1;
     return;
   }
   const flags = new Map<string, string>();
   for (let i = 0; i < rest.length; i++) {
     const a = rest[i];
-    if (a?.startsWith("--")) flags.set(a.slice(2), rest[++i] ?? "");
+    if (a?.startsWith("--")) {
+      const eq = a.indexOf("=");
+      if (eq !== -1) flags.set(a.slice(2, eq), a.slice(eq + 1));
+      else flags.set(a.slice(2), rest[++i] ?? "");
+    }
   }
   const dir = flags.get("dir") ?? process.cwd();
   const tw = flags.get("tailwind");
   const css = flags.get("css");
-  const source = tw ?? css;
-  if (!source || !existsSync(source)) {
-    console.error(`Source not found. Pass --tailwind <tailwind.config.js> or --css <file>.`);
+  const rawTheme = flags.get("theme");
+  const forcedMode = parseThemeMode(rawTheme);
+
+  if (rawTheme && !forcedMode) {
+    console.error(`Invalid --theme "${rawTheme}". Use "dark" or "light".`);
     process.exitCode = 1;
     return;
   }
 
-  const src = readFileSync(source, "utf8");
-  const t = tw ? fromTailwind(src) : fromCss(src);
+  const source = tw ?? css;
+  if (!source && !forcedMode) {
+    console.error("Source not found. Pass --tailwind <tailwind.config.ts>, --css <file>, or --theme dark|light.");
+    process.exitCode = 1;
+    return;
+  }
+  if (source && !existsSync(source)) {
+    console.error(`Source file not found: ${source}`);
+    process.exitCode = 1;
+    return;
+  }
 
-  const v = {
-    bg: t.bg ?? "#ffffff",
-    fg: t.fg ?? "#1a1a1a",
-    muted: t.muted ?? "#6b7280",
-    border: t.border ?? "#e5e7eb",
-    brand: t.brand ?? "#2563eb",
-    brandHover: t.brandHover ?? t.brand ?? "#1d4ed8",
-    fontSans: t.fontSans ? `${t.fontSans}, system-ui, sans-serif` : "system-ui, -apple-system, sans-serif",
-  };
+  const extracted = source
+    ? tw
+      ? extractTailwindTokens(readFileSync(source, "utf8"), forcedMode)
+      : extractCssTokens(readFileSync(source, "utf8"), forcedMode)
+    : { mode: forcedMode!, found: [`mode(${forcedMode!})`] };
+
+  const tokens = resolveThemeTokens(extracted);
+  const label = source
+    ? `Brand tokens — pulled from ${tw ? "tailwind.config" : "css"} (${source}).\n   DRAFT: confirm the values, then commit. Re-run \`glint theme pull\` to refresh.`
+    : `Brand tokens — generated with --theme ${tokens.mode}.\n   DRAFT: confirm the values, then commit. Re-run \`glint theme pull\` to refresh.`;
 
   const out = join(dir, "public", "theme.css");
   mkdirSync(dirname(out), { recursive: true });
-  writeFileSync(
-    out,
-    `/* Brand tokens — pulled from ${tw ? "tailwind.config" : "css"} (${source}).
-   DRAFT: confirm the values, then commit. Re-run \`glint theme pull\` to refresh. */
-:root {
-  --bg: ${v.bg};
-  --fg: ${v.fg};
-  --muted: ${v.muted};
-  --border: ${v.border};
-  --brand: ${v.brand};
-  --brand-hover: ${v.brandHover};
-  --font-sans: ${v.fontSans};
-  --maxw: 720px;
-  --radius: 8px;
-}
-`,
-  );
+  writeFileSync(out, renderThemeCss(tokens, label));
+
+  let customStatus: "created" | "updated" | "skipped" | null = null;
+  if (tokens.mode === "dark") {
+    const mountFlag = flags.get("mount");
+    customStatus = seedDarkCustomCssIfUntouched(dir, {
+      brand: flags.get("brand"),
+      isMounted: mountFlag !== undefined ? Boolean(mountFlag && mountFlag !== "/") : undefined,
+    });
+  }
 
   console.log(`\n✓ wrote ${out}`);
-  console.log(`  detected: ${t.found.length ? t.found.join(", ") : "nothing — using defaults"}`);
-  console.log(`  brand=${v.brand}  bg=${v.bg}  font=${v.fontSans.split(",")[0]}`);
+  console.log(`  mode:     ${tokens.mode}`);
+  console.log(`  detected: ${extracted.found.length ? extracted.found.join(", ") : "nothing — using defaults"}`);
+  console.log(`  brand=${tokens.brand}  bg=${tokens.bg}  fg=${tokens.fg}  font=${tokens.fontSans.split(",")[0]}`);
+  if (customStatus === "created" || customStatus === "updated") {
+    console.log(`  ✓ ${customStatus} dark-theme starter overrides in ${join(dir, "public", "custom.css")}`);
+  }
   console.log(`  → review the draft; tweak in public/theme.css if needed.\n`);
 }
