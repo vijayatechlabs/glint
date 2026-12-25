@@ -143,15 +143,31 @@ async function notifyUrl(
   return { ok: res.ok, status: res.status, body };
 }
 
+export type AllowedGoogleIndexingPolicy = "job_posting" | "broadcast_event";
+
+/**
+ * Google officially permits the Web Search Indexing API ONLY for `JobPosting`
+ * and livestream `BroadcastEvent` pages — never standard blog posts/articles.
+ */
+export function assertAllowedGoogleIndexingPolicy(policy?: string): asserts policy is AllowedGoogleIndexingPolicy {
+  if (policy !== "job_posting" && policy !== "broadcast_event") {
+    throw new Error(
+      `Google Indexing API is restricted to JobPosting and BroadcastEvent pages only (got "${policy ?? "unspecified"}"). Do not submit BlogPosting/Article URLs.`,
+    );
+  }
+}
+
 /**
  * Submit URL notifications to Google Indexing API.
  * Processes one-by-one (API doesn't support batch).
- * Quota: 200/day — caller should prioritize.
+ * Quota: 200/day — caller should prioritize and declare an eligible policy.
  */
 export async function submitToGoogle(
   sa: ServiceAccountKey,
   notifications: UrlNotification[],
+  opts: { policy?: string } = {},
 ): Promise<SubmitResult> {
+  assertAllowedGoogleIndexingPolicy(opts.policy);
   const result: SubmitResult = {
     submitted: notifications.length,
     succeeded: 0,

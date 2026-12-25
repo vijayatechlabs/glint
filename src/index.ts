@@ -54,3 +54,17 @@ export type {
   PreferredSourcesConfig,
   PreferredSourcesTheme,
 } from "./lib/preferred-sources.js";
+export {
+  readSignalConfig,
+  contentHashForBody,
+  pushUrlsToSignal,
+} from "./lib/signal.js";
+export type { SignalConfig } from "./lib/signal.js";
+export {
+  readEntityGraphConfig,
+  buildOrganizationJsonLd,
+  buildAuthorPersonJsonLd,
+} from "./lib/entity-graph.js";
+export type { EntityGraphConfig, EntityGraphAuthor } from "./lib/entity-graph.js";
+export { assertAllowedGoogleIndexingPolicy } from "./lib/google-indexing.js";
+export type { AllowedGoogleIndexingPolicy } from "./lib/google-indexing.js";

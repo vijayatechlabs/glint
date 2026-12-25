@@ -13,6 +13,7 @@ import {
   filterUrlsForHost,
   twinUrlForHtml,
 } from "../../lib/indexnow.js";
+import { pushUrlsToSignal, readSignalConfig } from "../../lib/signal.js";
 
 function gitRev(dir: string, rev: string): string {
   const r = spawnSync("git", ["rev-parse", rev], {
@@ -65,6 +66,26 @@ export async function runIndexNow(args: string[]): Promise<void> {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a?.startsWith("--")) {
+      const eqIdx = a.indexOf("=");
+      if (eqIdx !== -1) {
+        const k = a.slice(2, eqIdx);
+        const v = a.slice(eqIdx + 1);
+        if (
+          k === "fallback-rss" ||
+          k === "bootstrap" ||
+          k === "full" ||
+          k === "dry-run" ||
+          k === "json-log" ||
+          k === "skip-gate" ||
+          k === "include-twins" ||
+          k === "no-signal"
+        ) {
+          if (v !== "false" && v !== "0") booleanFlags.add(k);
+        } else {
+          flags.set(k, v);
+        }
+        continue;
+      }
       const name = a.slice(2);
       if (
         name === "fallback-rss" ||
@@ -73,7 +94,8 @@ export async function runIndexNow(args: string[]): Promise<void> {
         name === "dry-run" ||
         name === "json-log" ||
         name === "skip-gate" ||
-        name === "include-twins"
+        name === "include-twins" ||
+        name === "no-signal"
       ) {
         booleanFlags.add(name);
       } else {
@@ -89,6 +111,10 @@ export async function runIndexNow(args: string[]): Promise<void> {
   const bootstrap = booleanFlags.has("bootstrap") || booleanFlags.has("full");
   const skipGate = booleanFlags.has("skip-gate");
   const includeTwins = booleanFlags.has("include-twins");
+  const noSignal = booleanFlags.has("no-signal");
+  const signalCfg = readSignalConfig(dir);
+  const signalSecret = process.env.SIGNAL_WEBHOOK_SECRET?.trim() ?? "";
+  const useSignal = Boolean(signalCfg && signalSecret && !noSignal);
 
   const log = (msg: string, data?: unknown) => {
     if (jsonLog) console.log(JSON.stringify({ msg, data }));
@@ -194,13 +220,87 @@ export async function runIndexNow(args: string[]): Promise<void> {
     return;
   }
 
+  const rawAdds = urlsToSubmit.filter((u) => !isDeleteMap.has(u));
+  const rawDeletes = urlsToSubmit.filter((u) => isDeleteMap.has(u));
+
+  // Primary path when Signal hub is configured: stream upserts + deletes to Signal
+  // (avoids double IndexNow submission and preserves Signal's delete-verification retry queue
+  // when CDN caches lag briefly before returning 404/410).
+  if (useSignal && signalCfg) {
+    let upserts = rawAdds;
+    if (!skipGate && rawAdds.length > 0) {
+      log("Gating live HTTP 200 status for upserts (deletes delegated to Signal retry queue)…");
+      upserts = await gatePublicUrls(rawAdds, false);
+      log(`Upsert gate: ${upserts.length}/${rawAdds.length} verified.`);
+    }
+    const deletes = rawDeletes;
+
+    if (upserts.length === 0 && deletes.length === 0) {
+      log("No verified URLs to submit.");
+      return;
+    }
+
+    if (dryRun) {
+      log(
+        `[dry-run] Would stream to Signal (${signalCfg.endpoint}, site=${signalCfg.siteId}): +${upserts.length} upsert(s), -${deletes.length} delete(s)`,
+        { upserts, deletes },
+      );
+      return;
+    }
+
+    let signalOk = true;
+    try {
+      if (upserts.length > 0) {
+        const sr = await pushUrlsToSignal({
+          endpoint: signalCfg.endpoint,
+          siteId: signalCfg.siteId,
+          secret: signalSecret,
+          urls: upserts,
+          action: "upsert",
+        });
+        log(`[Signal] upsert ${upserts.length} URL(s): HTTP ${sr.status}`);
+        if (!sr.ok) {
+          errLog(`[Signal] upsert failed (HTTP ${sr.status}): ${sr.body}`);
+          signalOk = false;
+        }
+      }
+      if (deletes.length > 0) {
+        const sr = await pushUrlsToSignal({
+          endpoint: signalCfg.endpoint,
+          siteId: signalCfg.siteId,
+          secret: signalSecret,
+          urls: deletes,
+          action: "delete",
+          verifyHttp: !skipGate,
+        });
+        log(`[Signal] delete ${deletes.length} URL(s): HTTP ${sr.status}`);
+        if (!sr.ok) {
+          errLog(`[Signal] delete failed (HTTP ${sr.status}): ${sr.body}`);
+          signalOk = false;
+        }
+      }
+    } catch (err) {
+      errLog(`[Signal] stream request error: ${(err as Error).message}`);
+      signalOk = false;
+    }
+
+    if (!signalOk) {
+      process.exitCode = 1;
+      return;
+    }
+
+    log(
+      "Signal stream submission finished (IndexNow receipt handled by Signal hub). Advance durable cursor (INDEXNOW_PREV_SHA) to this deploy SHA after success.",
+    );
+    if (sha) log(`Suggested cursor SHA: ${sha}`);
+    return;
+  }
+
   let finalUrls = urlsToSubmit;
   if (!skipGate) {
     log("Gating live HTTP status (redirect: manual)…");
-    const adds = urlsToSubmit.filter((u) => !isDeleteMap.has(u));
-    const deletes = urlsToSubmit.filter((u) => isDeleteMap.has(u));
-    const gatedAdds = adds.length ? await gatePublicUrls(adds, false) : [];
-    const gatedDeletes = deletes.length ? await gatePublicUrls(deletes, true) : [];
+    const gatedAdds = rawAdds.length ? await gatePublicUrls(rawAdds, false) : [];
+    const gatedDeletes = rawDeletes.length ? await gatePublicUrls(rawDeletes, true) : [];
     finalUrls = [...gatedAdds, ...gatedDeletes];
     log(`Gate: ${finalUrls.length}/${urlsToSubmit.length} verified.`);
   }

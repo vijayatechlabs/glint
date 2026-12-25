@@ -2,6 +2,7 @@ import { readFileSync, existsSync, writeFileSync, mkdirSync, readdirSync } from 
 import { join, dirname } from "node:path";
 import { spawnSync } from "node:child_process";
 import { splitFrontmatter } from "./content.js";
+import { contentHashForBody } from "./signal.js";
 
 export interface IndexNowConfig {
   baseUrl: string;
@@ -232,23 +233,55 @@ function runGit(args: string[], cwd: string): string {
   return r.stdout ?? "";
 }
 
-function parsePublicState(content: string): { data: Record<string, unknown>; isPublic: boolean } | null {
+interface ParsedPostState {
+  data: Record<string, unknown>;
+  bodyHash: string;
+  isPublic: boolean;
+}
+
+const MEANINGFUL_FRONTMATTER_KEYS = [
+  "title",
+  "summary",
+  "description",
+  "slug",
+  "category",
+  "updatedAt",
+  "canonical",
+] as const;
+
+export function hasMeaningfulPostChange(
+  oldState: Pick<ParsedPostState, "data" | "bodyHash">,
+  newState: Pick<ParsedPostState, "data" | "bodyHash">,
+): boolean {
+  if (oldState.bodyHash !== newState.bodyHash) return true;
+  for (const key of MEANINGFUL_FRONTMATTER_KEYS) {
+    const prev = oldState.data[key] ?? null;
+    const next = newState.data[key] ?? null;
+    const prevNorm = prev instanceof Date ? prev.toISOString() : prev;
+    const nextNorm = next instanceof Date ? next.toISOString() : next;
+    if (JSON.stringify(prevNorm) !== JSON.stringify(nextNorm)) return true;
+  }
+  return false;
+}
+
+function parsePublicState(content: string): ParsedPostState | null {
   try {
-    const { data } = splitFrontmatter(content);
+    const { data, body } = splitFrontmatter(content);
+    const bodyHash = contentHashForBody(body);
     const draft = data.draft === true;
     const visibility = data.visibility ?? "public";
     if (draft || visibility === "members") {
-      return { data, isPublic: false };
+      return { data, bodyHash, isPublic: false };
     }
     // Future scheduled posts are not public yet
     const publishedAt = data.publishedAt;
     if (publishedAt != null) {
       const t = publishedAt instanceof Date ? publishedAt.getTime() : Date.parse(String(publishedAt));
       if (!Number.isNaN(t) && t > Date.now()) {
-        return { data, isPublic: false };
+        return { data, bodyHash, isPublic: false };
       }
     }
-    return { data, isPublic: true };
+    return { data, bodyHash, isPublic: true };
   } catch {
     return null;
   }
@@ -258,7 +291,7 @@ function getFrontmatterAtRevision(
   dir: string,
   revision: string,
   filePath: string,
-): { data: Record<string, unknown>; isPublic: boolean } | null {
+): ParsedPostState | null {
   const content = runGit(["show", `${revision}:${filePath}`], dir);
   if (!content) return null;
   return parsePublicState(content);
@@ -267,7 +300,7 @@ function getFrontmatterAtRevision(
 function getFrontmatterCurrent(
   dir: string,
   filePath: string,
-): { data: Record<string, unknown>; isPublic: boolean } | null {
+): ParsedPostState | null {
   const fullPath = join(dir, filePath);
   if (!existsSync(fullPath)) return null;
   try {
@@ -370,7 +403,14 @@ export function computeUrlDelta(
       if (!oldPublic && newPublic) {
         added.push(getUrlForPost(cfg, collection, filePath, newState!.data));
       } else if (oldPublic && newPublic) {
-        updated.push(getUrlForPost(cfg, collection, filePath, newState!.data));
+        const oldUrl = getUrlForPost(cfg, collection, filePath, oldState!.data);
+        const newUrl = getUrlForPost(cfg, collection, filePath, newState!.data);
+        if (oldUrl !== newUrl) {
+          deleted.push(oldUrl);
+          added.push(newUrl);
+        } else if (hasMeaningfulPostChange(oldState!, newState!)) {
+          updated.push(newUrl);
+        }
       } else if (oldPublic && !newPublic) {
         deleted.push(getUrlForPost(cfg, collection, filePath, oldState!.data));
       }

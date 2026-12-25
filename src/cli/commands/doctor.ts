@@ -36,13 +36,33 @@ export async function runDoctor(args: string[]): Promise<void> {
   let strict = false;
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
+    if (!a?.startsWith("--")) continue;
     if (a === "--strict") {
       strict = true;
-    } else if (a?.startsWith("--")) {
-      flags.set(a.slice(2), args[++i] ?? "");
+      continue;
+    }
+    const eqIdx = a.indexOf("=");
+    if (eqIdx !== -1) {
+      const k = a.slice(2, eqIdx);
+      const v = a.slice(eqIdx + 1);
+      if (k === "strict") strict = v !== "false" && v !== "0";
+      else flags.set(k, v);
+      continue;
+    }
+    const name = a.slice(2);
+    const next = args[i + 1];
+    if (name === "staleness" && (!next || next.startsWith("--"))) {
+      flags.set("staleness", "90");
+    } else if (next && !next.startsWith("--")) {
+      flags.set(name, next);
+      i++;
+    } else {
+      flags.set(name, "");
     }
   }
   const dir = flags.get("dir") ?? process.cwd();
+  const stalenessRaw = flags.get("staleness");
+  const stalenessDays = stalenessRaw !== undefined ? Math.max(1, parseInt(stalenessRaw, 10) || 90) : 0;
   const warnSeverity: Severity = strict ? "ERROR" : "WARN";
 
   const posts = listPosts(dir);
@@ -59,6 +79,8 @@ export async function runDoctor(args: string[]): Promise<void> {
     posts.filter((p) => p.data.draft !== true).map((p) => `/${p.collection}/${p.slug}`),
   );
   const slugSeen = new Map<string, string>(); // collection/slug -> file
+  const titleSeen = new Map<string, string>(); // normalized title -> file
+  const summarySeen = new Map<string, string>(); // normalized summary -> file
   const linksRegistry = loadLinksRegistry(dir);
 
   for (const p of posts) {
@@ -79,6 +101,57 @@ export async function runDoctor(args: string[]): Promise<void> {
     const key = `${p.collection}/${p.slug}`;
     if (slugSeen.has(key)) add(p.file, "ERROR", `duplicate slug "${p.slug}" (also ${slugSeen.get(key)})`);
     else slugSeen.set(key, p.file);
+
+    // 2b. title/summary uniqueness, minimum length, and heading hierarchy (Bing/Copilot grounding)
+    if (p.data.draft !== true) {
+      const rawTitle = typeof p.data.title === "string" ? p.data.title.trim() : "";
+      const rawSummary = typeof p.data.summary === "string" ? p.data.summary.trim() : "";
+      if (rawTitle) {
+        const normTitle = rawTitle.toLowerCase();
+        if (titleSeen.has(normTitle)) {
+          add(p.file, warnSeverity, `duplicate title "${rawTitle}" (also ${titleSeen.get(normTitle)})`);
+        } else {
+          titleSeen.set(normTitle, p.file);
+        }
+        if (rawTitle.length < 15) {
+          add(p.file, warnSeverity, `title is very short (${rawTitle.length} chars) — may weaken indexing and Copilot grounding`);
+        }
+      }
+      if (rawSummary) {
+        const normSummary = rawSummary.toLowerCase();
+        if (summarySeen.has(normSummary)) {
+          add(p.file, warnSeverity, `duplicate summary/meta description (also ${summarySeen.get(normSummary)})`);
+        } else {
+          summarySeen.set(normSummary, p.file);
+        }
+        if (rawSummary.length < 40) {
+          add(p.file, warnSeverity, `summary/meta description is very short (${rawSummary.length} chars) — aim for 50–160 chars`);
+        }
+      }
+      // Heading hierarchy inside Markdown body (page template already renders <h1>)
+      let inFence = false;
+      let prevDepth = 1;
+      let warnedBodyH1 = false;
+      let warnedSkip = false;
+      for (const line of p.body.split("\n")) {
+        if (/^```/.test(line.trim())) {
+          inFence = !inFence;
+          continue;
+        }
+        if (inFence) continue;
+        const hm = line.match(/^(#{1,6})\s+\S/);
+        if (!hm) continue;
+        const depth = hm[1]!.length;
+        if (depth === 1 && !warnedBodyH1) {
+          add(p.file, warnSeverity, "markdown body contains an H1 (# ) — layout already renders <h1> from frontmatter title; use ## for top sections");
+          warnedBodyH1 = true;
+        } else if (depth > prevDepth + 1 && !warnedSkip) {
+          add(p.file, warnSeverity, `skipped heading level (H${prevDepth} → H${depth}) — keep logical H1–H6 hierarchy`);
+          warnedSkip = true;
+        }
+        prevDepth = depth;
+      }
+    }
 
     // 3. leaked scaffolding in the body
     if (p.body.split("\n").some(lineIsScaffolding)) {
@@ -131,6 +204,24 @@ export async function runDoctor(args: string[]): Promise<void> {
       const src = m[2]!;
       if (!alt) add(p.file, warnSeverity, `inline image missing alt text: ${src}`);
       if (missingImage(src)) add(p.file, warnSeverity, `inline image not found: public${src}`);
+    }
+
+    // 6c. optional staleness check (`glint doctor --staleness 90`)
+    if (stalenessDays > 0 && p.data.draft !== true) {
+      const refDate = (p.data.updatedAt ?? p.data.publishedAt) as Date | string | undefined;
+      if (refDate) {
+        const ms = refDate instanceof Date ? refDate.getTime() : Date.parse(String(refDate));
+        if (!Number.isNaN(ms)) {
+          const ageDays = Math.floor((Date.now() - ms) / 86_400_000);
+          if (ageDays >= stalenessDays) {
+            add(
+              p.file,
+              warnSeverity,
+              `stale content (${ageDays}d since last updatedAt/publishedAt >= ${stalenessDays}d) — refresh with real new facts/numbers and emit updatedAt`,
+            );
+          }
+        }
+      }
     }
   }
 
@@ -442,6 +533,23 @@ export async function runDoctor(args: string[]): Promise<void> {
           "WARN",
           "social links are empty — Organization JSON-LD sameAs will be omitted. Add Twitter/LinkedIn/GitHub URLs to strengthen entity signals.",
         );
+      }
+
+      // Copilot / Bing grounding meta & header guard (NOARCHIVE blocks Copilot grounding; NOCACHE degrades citations)
+      for (const rel of ["src/layouts/Base.astro", "public/_headers"]) {
+        const p = join(dir, rel);
+        if (!existsSync(p)) continue;
+        const src = readFileSync(p, "utf8");
+        const groundingHits = ["noarchive", "nocache", "nosnippet"].filter((d) =>
+          new RegExp(`\\b${d}\\b`, "i").test(src),
+        );
+        if (groundingHits.length > 0) {
+          add(
+            rel,
+            "WARN",
+            `contains ${groundingHits.join(", ").toUpperCase()} — NOARCHIVE blocks Copilot grounding, NOCACHE limits citations to URL/title/snippet, and NOSNIPPET reduces citation quality.`,
+          );
+        }
       }
     }
   }

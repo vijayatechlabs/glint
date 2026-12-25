@@ -75,13 +75,36 @@ const sameAs = "social" in site && site.social && typeof site.social === "object
     : [];
 const siteFavicon = (site as { favicon?: string }).favicon;
 const siteLogo = (site as { logo?: string }).logo;
+const entityGraph = (site as {
+  entityGraph?: {
+    orgId?: string;
+    name?: string;
+    url?: string;
+    parentOrgId?: string;
+    parentOrgName?: string;
+    parentOrgUrl?: string;
+    sameAs?: string[];
+  };
+}).entityGraph;
+const mergedSameAs = [...new Set([...sameAs, ...(entityGraph?.sameAs ?? [])].filter(Boolean))];
 const orgSchema = {
   "@context": "https://schema.org",
   "@type": "Organization",
-  name: site.brand,
-  url: `https://${site.domain}`,
+  "@id": entityGraph?.orgId || `https://${site.domain}/#organization`,
+  name: entityGraph?.name || site.brand,
+  url: entityGraph?.url || `https://${site.domain}`,
   ...((siteLogo || siteFavicon) ? { logo: new URL((siteLogo || siteFavicon)!, Astro.site).href } : {}),
-  ...(sameAs.length > 0 ? { sameAs } : {}),
+  ...(entityGraph?.parentOrgId || entityGraph?.parentOrgUrl
+    ? {
+        parentOrganization: {
+          "@type": "Organization",
+          ...(entityGraph.parentOrgId ? { "@id": entityGraph.parentOrgId } : {}),
+          ...(entityGraph.parentOrgName ? { name: entityGraph.parentOrgName } : {}),
+          ...(entityGraph.parentOrgUrl ? { url: entityGraph.parentOrgUrl } : {}),
+        },
+      }
+    : {}),
+  ...(mergedSameAs.length > 0 ? { sameAs: mergedSameAs } : {}),
 };
 ---
 

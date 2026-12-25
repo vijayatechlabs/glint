@@ -3,13 +3,14 @@
  * Web Search Indexing API. Complements `glint indexnow` (Bing/Yandex/Naver).
  *
  * Usage:
- *   glint index --since-sha <prev> [--sha <current>] [--dir .] [--dry-run]
- *   glint index --bootstrap [--dir .] [--dry-run]
+ *   glint index --force --policy <job_posting|broadcast_event> --since-sha <prev> [--sha <current>] [--dir .] [--dry-run]
+ *   glint index --force --policy <job_posting|broadcast_event> --bootstrap [--dir .] [--dry-run]
  */
 import { join } from "node:path";
 import { existsSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import {
+  assertAllowedGoogleIndexingPolicy,
   readGoogleIndexingConfig,
   loadServiceAccountKey,
   submitToGoogle,
@@ -41,6 +42,17 @@ export async function runIndex(args: string[]): Promise<void> {
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
     if (a?.startsWith("--")) {
+      const eqIdx = a.indexOf("=");
+      if (eqIdx !== -1) {
+        const k = a.slice(2, eqIdx);
+        const v = a.slice(eqIdx + 1);
+        if (k === "dry-run" || k === "bootstrap" || k === "full" || k === "json-log" || k === "force") {
+          if (v !== "false" && v !== "0") booleanFlags.add(k);
+        } else {
+          flags.set(k, v);
+        }
+        continue;
+      }
       const name = a.slice(2);
       if (name === "dry-run" || name === "bootstrap" || name === "full" || name === "json-log" || name === "force") {
         booleanFlags.add(name);
@@ -55,6 +67,7 @@ export async function runIndex(args: string[]): Promise<void> {
   const jsonLog = booleanFlags.has("json-log");
   const bootstrap = booleanFlags.has("bootstrap") || booleanFlags.has("full");
   const force = booleanFlags.has("force");
+  const policy = flags.get("policy");
 
   const log = (msg: string, data?: unknown) => {
     if (jsonLog) console.log(JSON.stringify({ msg, data }));
@@ -67,13 +80,24 @@ export async function runIndex(args: string[]): Promise<void> {
 
   // ── Gate: Google Web Search Indexing API is documented for JobPosting /
   // BroadcastEvent structured data ONLY — not general BlogPosting / article URLs.
-  // Refuse unless --force is passed (for future supported content types).
+  // Refuse unless --force AND an eligible --policy are passed.
   if (!force) {
     errLog(
       "Google Web Search Indexing API is documented for JobPosting / BroadcastEvent only.\n" +
         "       It does NOT support general BlogPosting / article URLs.\n" +
         "       For Google discovery use: GSC sitemap submission + URL Inspection + <lastmod>.\n" +
-        "       Pass --force to override (only if your site has JobPosting/BroadcastEvent content).",
+        "       Pass --force --policy <job_posting|broadcast_event> to override (eligible content types only).",
+    );
+    process.exitCode = 1;
+    return;
+  }
+
+  try {
+    assertAllowedGoogleIndexingPolicy(policy);
+  } catch (err) {
+    errLog(
+      `${(err as Error).message}\n` +
+        "       Pass --policy job_posting or --policy broadcast_event alongside --force.",
     );
     process.exitCode = 1;
     return;
@@ -168,8 +192,15 @@ export async function runIndex(args: string[]): Promise<void> {
   }
 
   // 7. Submit.
-  log(`Submitting ${notifications.length} notification(s) to Google Indexing API…`);
-  const result = await submitToGoogle(sa, notifications);
+  log(`Submitting ${notifications.length} notification(s) to Google Indexing API (policy=${policy})…`);
+  let result;
+  try {
+    result = await submitToGoogle(sa, notifications, { policy });
+  } catch (err) {
+    errLog((err as Error).message);
+    process.exitCode = 1;
+    return;
+  }
 
   if (result.failed > 0) {
     errLog(`${result.failed} notification(s) failed. Check errors above.`);
